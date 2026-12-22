@@ -1,0 +1,55 @@
+# Testing in the editor
+
+The scripts in `tools` drive an open s&box editor. Run them in Git Bash from the mount's folder; output goes to `tools/out`.
+
+Start the editor without a window (keep it running in the background), then run `ready.sh`:
+
+```bash
+bash tools/editor.sh
+```
+
+| Script | Does |
+|---|---|
+| `ready.sh` | waits for the mount, enters play mode, waits for the player |
+| `cw.sh` | after an edit: waits for the hot compile and prints errors |
+| `run.sh x.cs` | runs C# in the editor. A `.body` file also gets the mount's internals (`pre.inc`: `mount`, `ReadTag`, `packages`, ...) |
+| `film.sh from to out.png` | both reloads of some guns, twelve frames each (line numbers in `guns.txt`, 1 to 31) |
+| `film-some.sh "15 5" out.png` | the same for chosen guns; says whether each reload started (FAIL on an empty one often means the test player ran out of spare ammo) |
+| `check.sh from to out.png` | aim, walk, crouch, sprint and jump views of some guns |
+| `props.sh offset regex out.png` | 48 props on one picture |
+| `run.sh bench.cs` | load times |
+| `run.sh keep.cs` | whether models keep their materials through a memory clean-up |
+| `run.sh trigger.cs` | trigger behaviour of the charging guns |
+| `run.sh flight.cs` | flying rounds: time to arrive, damage, ammo and kick at 40 m, then the Disinjector's two modes. `out/flight.txt`: guns to test, one a line (none: all). Pictures in `out/gel_<n>.png` |
+| `run.sh guns-shot.cs` | close pictures of the gun models listed in `out/guns-shot.txt` |
+| `run.sh looks-shot.cs` | every look of the guns named in `out/looks.txt` |
+| `run.sh npcs.cs` | spawns the enemies named in `out/npcs.txt` in a row |
+| `run.sh npcs-shot.cs` | photographs that row; `out/npcs-shot.txt`: name, speed, direction, aim pitch (or x), aim yaw, view yaw |
+| `npcs-clips.sh kind out.png tag...` | an enemy playing given clips |
+| `run.sh fight.cs` | a fight on a flat arena; `out/fight.txt`: seconds, damage per hit to the enemies (0 for none), kinds |
+| `run.sh ceiling.cs` | a turret under a ceiling (run `fight.cs` first) |
+| `run.sh turret.cs` | whether a turret notices and hits the player from every way it can be placed |
+| `jets.sh out.png "kind yaw distance sideways [clip seconds]" ...` | pictures of robots in the air, or in a clip, and what each jet is doing |
+| `run.sh jets-play.cs` | drops, hurts and kills robots and logs their jets |
+| `run.sh sounds.cs` | plays every gun sound, a beam and a fight, then lists anything still playing 9 s later (should be none) |
+| `run.sh shield.cs` | shoots the assault trooper's shield from every side, on its weak point and until it breaks; pictures in `out/shield_<n>.png` |
+| `shader.sh [name]` | compiles a shader of the mount (`marathon`, `marathon_jet`, `marathon_shield` or `marathon_gel`); the editor must be closed |
+| `run.sh hud.cs` | the held gun's crosshair or reticle, into `out/hud.png` |
+| `run.sh clip-groups.body` | gun clips grouped by the rig they were made on |
+| `uiw.py` | dumps the game's UI widget graphs |
+| `run.sh map.cs` | opens the map named in `out/map.txt`: `perimeter`, `dire_marsh`, `outpost`, `cryo_archive` or `sanctuary` |
+| `run.sh map-shot.cs` | pictures of the open map; `out/map-shot.txt`: name x y z yaw pitch [fov], in metres. `python tools/sheet.py name...` puts them on one sheet |
+| `run.sh map-fight.cs` | enemies on the open map; `out/map-fight.txt`: x y z, then kinds |
+| `run.sh map-shoot.cs` | shoots a wall and an enemy on Perimeter with the gun named in `out/map-shoot.txt` |
+| `run.sh spawns.cs` | finds places to spawn on the open map |
+| `measure/` | frame times, memory and material timings on maps; `walk.cs` and `growlog.cs` are the main ones |
+| `editor.watch.ps1` | logs the editor's memory and closes it above 18 GB. Run it next to the editor whenever a map is opened |
+| `build.sh` | writes `build/Marathon` from the open editor's code |
+
+**Pitfalls**
+
+- A hot compile unmounts the mount. Restart the editor before testing.
+- Editor screenshots never show the crosshair layer. Use `hud.cs`.
+- Hold the jump key until the player leaves the ground; a short press is missed.
+- Logs: `sbox/logs/sbox-dev.log` (editor) and `sbox/logs/sbox.log` (normal game).
+- Enemies left over from `fight.cs` go on to kill the player, and then scripts find no player. Restart play mode.

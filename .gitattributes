@@ -1,0 +1,3 @@
+* text=auto eol=lf
+*.shader_c binary
+*.dll binary

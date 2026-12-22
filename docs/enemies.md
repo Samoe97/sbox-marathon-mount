@@ -1,0 +1,91 @@
+# Enemies
+
+17 enemies are listed in `Code/Resources/EnemyCatalog.cs`. `MarathonEnemy.cs` decides what they do, `EnemyAnimator.cs` moves them, `EnemyPrefabLoader.cs` builds them.
+
+## What is the game's and what is ours
+
+| Thing | Source |
+|---|---|
+| Bodies, looks, faces, clips, turning speeds | game files |
+| Health of UESC robots and wardens | game table, class `808054C7` |
+| Recruit health (90); turret health (180, no shield); all UESC shields | marathonmeta.gg, which credits Xenonymity and Wheatly; it agrees with the game's table where both have a number |
+| Health of tick 30, husk 200, praetorian 2000/400, queen 6000, compiler 5000/500 | **guess** |
+| How each kind fights | game codex, wikis and players' guides |
+| What the trooper's sheet takes (300, commander 500), three times the damage on its weak point, that it stays broken | ours |
+| Timings, distances, melee damage, the share of gun damage they do | ours |
+| Which gun each robot carries | ours; not found in files or guides |
+| Tick speed (walk 50, run 260 units/s) | ours; its steps are too small to measure |
+| UESC and anomalies fighting each other | ours |
+
+The game's AI logic itself has not been read.
+
+## How they fight
+
+| Enemy | Does |
+|---|---|
+| Recruit | patrols, warns its patrol, shoots from cover |
+| Assault Trooper | presses in behind a flat sheet of hard light, which can be shot away (below) |
+| Ghost | cloaks, comes round behind, shows itself to shoot |
+| Scout | stays far off; a laser settles on you before the shot |
+| Grenadier | lobs grenades at your last known place |
+| Commanders | tougher and quicker; the scout's blasts anyone who gets close |
+| Warden | boss: gold shield, slam, heavy gun |
+| Surveillance Drone | unarmed; follows you and calls patrols |
+| Turret | sees all round; hangs from a ceiling within 9 m, or from the one it is put on, otherwise sits on the ground |
+| Tick | runs at you and explodes |
+| Tick Queen | bites; burrows and comes up beside you |
+| Husk | shambles, then charges |
+| Praetorian | the same, bigger |
+| Compiler | hovers, teleports, sends orbs that follow you |
+
+Blasts aren't marked as explosions: the sandbox mode would throw players across the map. They carry the tag `marathon_blast` instead.
+
+## Rigs (tag class `8080BADB`)
+
+Find `8080AE7F` at offset `i` (from 0x288 on); `shift = i - 0x288`.
+
+| At | Holds |
+|---|---|
+| `i - 8`, `i + 8` | number of rig pieces, then `{u32 hash, u16 slots, u16 kind}` each |
+| `0x218 + shift` | bone to slot table |
+| `0x1E0 + shift` | per slot, 0x48 bytes: u16[4] rotation kind, [14] position kind, [15] reference bone, [22] own bone, [23] limb end |
+| `0x1F0 + shift` | local rest poses, 32 bytes each |
+
+- **Rotation kinds:** 2 and 6 absolute in body space; 1 a change from rest (its offset is turned by the rest rotation); 0, 3, 4 absolute in the parent.
+- **Position kinds** of body-space bones: 4 rest plus offset; 1 follows the parent; 0 and 3 offset from the reference bone along the body's axes.
+
+## Clips
+
+- A clip lists the rig pieces it was made for at `0x170`. **Matching these tells whose clip it is.** All robots share piece `522AAFD7` with 62 slots.
+- Clips run on the spot. Ground speed is measured from the planted foot.
+- Names were recovered from name hashes. Those of deaths, flinches, staggers, and of the tick, drone and turret are unknown; they were chosen by looking at them.
+- **Aim grids** are additive: 8 rows of 45° (row 3 is ahead) by 5 pitches (-50, -20, 0, 20, 50). Shorter ones have 5 or 7 rows, centred.
+
+## Jets
+
+The UESC robots have jets on the back, and all but the recruit and scout have them in the feet too. They burn when the game's clips say so: in dodges, shield bashes and some staggers, and in the air. `effects.md` says how they are drawn and what is guessed.
+
+A robot left in mid-air would hang there for good (its mover holds it), so `MarathonEnemy.LetFall` hands it to physics.
+
+## Looks and faces
+
+- `Look` in the catalogue picks a livery (see `materials.md`). 0 is usually standard and 5 a commander's; the ghost uses 3 and 1, the warden 10 of `80A9657D`.
+- **Mood** (value `6EE59C31`, in steps of 0.25): 0 calm, 1 suspicious, 2 and 3 fighting.
+
+## The assault trooper's shield
+
+Drawn by `Code/Game/EnemyShield.cs` and `Assets/shaders/marathon_shield.shader`; hits are handled in `MarathonEnemy.OnDamaging`.
+
+From the game (model `80A96637`):
+
+- The sheet is material `80A96625`, a slab 4 x 42 x 76 inches held by bone 3. Its shader blurs what is behind it and lights its edges and wherever it cuts into something.
+- The weak point is drawn by the same shader: a glowing frame round a square of 20 cm, to the trooper's right of the middle (x 0.88, y -0.16, z 1.15 m in the rest pose).
+- Value `EB766AE0` turns the sheet red with stripes running over it. `AB1B151B` (Formed) dissolves it.
+- The cubes that project it are four on bone 3 and four on the hand (bones 38 to 41). The clips fold the hand's back in when the trooper staggers.
+
+Ours:
+
+- It stops bullets and blasts from the front and nothing else. The numbers in the first table are ours. It flashes red when the weak point is hit (what sets the red off in the game isn't known), dissolves over a third of a second when it breaks, and the trooper staggers.
+- The trooper's ordinary shield (60 or 80) is separate and is used up after the sheet, or by hits that get past it.
+
+Not drawn: `80A96616`, a faint flare round the front of the trooper. It was once drawn solid and looked like a box. Material copies `80A9661A` and `80A96629` only bend the picture behind.

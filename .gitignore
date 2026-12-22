@@ -1,0 +1,12 @@
+.vs/
+.idea/
+.vscode/
+obj/
+bin/
+*.csproj
+*.sln
+*.slnx
+.sbox/
+Code/Properties/
+tools/out/
+__pycache__/

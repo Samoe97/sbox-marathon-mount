@@ -1,0 +1,31 @@
+Ares RG|80ac51e8
+BR33 Volley Rifle|80ac3d3d
+BRRT SMG|80ab6d67
+Biotoxic Disinjector|80b76bd3
+Bully SMG|80ab70ed
+CE Tactical Sidearm|80ac4d1b
+Conquest LMG|80ac351f
+Copperhead RF|80b7634b
+D54 Battle Pistol|80ac4ddf
+Demolition HMG|80ab7185
+Hardline PR|80ac3f61
+Impact HAR|80ab6df7
+KKV-9SD|80b76618
+Longshot|80ab6ca6
+M77 Assault Rifle|80ab705c
+Magnum MC|80ab6e8f
+Misriah 2442|80ab6c6c
+Outland|80abf498
+Overrun AR|80ab701c
+Repeater HPR|80ac40ac
+Retaliator LMG|80ab6ec9
+Stryder M1T|80ac41ef
+Twin Tap HBR|80ac3bf5
+V00 Zeus RG|80ab6c02
+V11 Punch|80ab6e63
+V22 Volt Thrower|80ab6fcd
+V66 Lookout|80ac3dc5
+V75 Scar|80ab6f70
+V85 Circuit Breaker|80ac0c72
+V99 Channel Rifle|80ab6d36
+WSTR Combat Shotgun|80ac5598

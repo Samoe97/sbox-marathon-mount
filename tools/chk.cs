@@ -1,0 +1,13 @@
+var dir = "C:/Users/samoe/Documents/Code/s&box/mounts/marathon/tools/out/"; var scene = Game.ActiveScene; var mnt = Sandbox.Mounting.Directory.Get( "marathon" ); var o = new List<string>(); System.IO.Directory.CreateDirectory( dir + "chk" );
+var inv = scene.GetAllComponents<BaseInventoryComponent>().First(); var bmp = new Bitmap( 640, 360 ); string[] keys = new string[0]; string snap = null; scene.TimeScale = 1;
+Action feed = () => { foreach ( var k in keys ) Input.SetAction( k, true ); if ( keys.Contains( "forward" ) ) Input.AnalogMove = new Vector3( 1, 0, 0 ); if ( keys.Contains( "back" ) ) Input.AnalogMove = new Vector3( -1, 0, 0 ); };
+Action shot = () => { if ( snap is null ) return; scene.Camera.RenderToBitmap( bmp ); System.IO.File.WriteAllBytes( snap, bmp.ToPng() ); snap = null; };
+using var h1 = scene.AddHook( GameObjectSystem.Stage.StartUpdate, -10000, feed, "mt", "in" ); using var h3 = scene.AddHook( GameObjectSystem.Stage.StartFixedUpdate, -10000, feed, "mt", "inf" ); using var h2 = scene.AddHook( GameObjectSystem.Stage.FinishUpdate, 10000, shot, "mt", "out" );
+var r = System.IO.File.ReadAllText( dir + "chk.txt" ).Trim().Split( ' ' ).Select( int.Parse ).ToArray(); var guns = System.IO.File.ReadAllLines( dir + "../guns.txt" );
+for ( int gi = r[0]; gi <= r[1]; gi++ ) { var a = guns[gi - 1].Trim().Split( '|' ); foreach ( var i in inv.Items.ToArray() ) i.GameObject.Destroy(); await Task.Delay( 60 );
+ inv.Pickup( SceneUtility.GetPrefabScene( await mnt.GetAll( Sandbox.Mounting.ResourceType.PrefabFile ).First( p => p.Path.EndsWith( a[1] + ".prefab" ) ).GetOrCreate() as PrefabFile ) ); await Task.Delay( 100 );
+ var w = inv.Items.OfType<Marathon.MarathonWeapon>().First(); if ( !w.IsActive ) inv.Switch( w, true ); await Task.Delay( 1000 ); var st = new List<string>();
+ async Task Go( string n, int ms, params string[] k ) { keys = k; await Task.Delay( ms ); snap = $"{dir}chk/{gi:00}_{n}.png"; while ( snap is not null ) await Task.Delay( 5 ); st.Add( w.AnimStatus ); }
+ await Go( "1hip", 50 ); w.HoldAim = true; await Go( "2aim", 700 ); await Go( "3aimjump", 180, "jump" ); await Go( "4aimland", 500 ); w.HoldAim = false; await Go( "5walk", 700, "forward", "walk" ); await Go( "6crouchwalk", 600, "back", "duck" );
+ await Go( "7sprint", 700, gi % 2 == 0 ? "forward" : "back", "run" ); await Go( "8sprintjump", 200, gi % 2 == 0 ? "forward" : "back", "run", "jump" ); keys = new string[0]; await Task.Delay( 600 ); w.Clip1 = Math.Min( 2, w.ClipMaxSize - 1 ); await Task.Delay( 60 ); w.Reload(); await Task.Delay( 500 ); await Go( "9reloadjump", 200, "jump" ); await Go( "Areloadland", 450 ); keys = new string[0]; o.Add( a[0] + ": " + string.Join( ", ", st.Select( x => x.Split( ' ' )[0] ) ) ); }
+return string.Join( "\n", o );

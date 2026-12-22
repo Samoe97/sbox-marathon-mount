@@ -1,0 +1,6 @@
+// map.cs : opens a map in play mode; out/map.txt: its id. Then use map-shot.cs.
+var id = System.IO.File.ReadAllText( "C:/Users/samoe/Documents/Code/s&box/mounts/marathon/tools/out/map.txt" ).Trim(); var sw = System.Diagnostics.Stopwatch.StartNew(); var F = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance;
+var o = new List<string>(); foreach ( var m in Game.ActiveScene.GetAllComponents<MapInstance>().ToArray() ) { m.UnloadMap(); m.MapName = $"mount://marathon/maps/{id}.scene"; o.Add( "map instance set" ); break; }
+Marathon.Game.MarathonMap map = null; for ( int i = 0; i < 500 && map is null; i++ ) { await Task.Delay( 50 ); map = Game.ActiveScene.GetAllComponents<Marathon.Game.MarathonMap>().FirstOrDefault( x => x.Map == id ); } if ( map is null ) return string.Join( "\n", o ) + "\nno map component";
+object G( string n ) => map.GetType().GetField( n, F )?.GetValue( map ) ?? map.GetType().GetProperty( n, F )?.GetValue( map ); for ( int i = 0; i < 210; i++ ) { await Task.Delay( 200 ); if ( ((string)G( "Report" )).Contains( "all " ) ) break; }
+o.Add( $"{sw.ElapsedMilliseconds} ms: {G( "Report" )} waiting {G( "Waiting" )} pieces {G( "Pieces" )} shown {G( "Shown" )}" ); return string.Join( "\n", o );
