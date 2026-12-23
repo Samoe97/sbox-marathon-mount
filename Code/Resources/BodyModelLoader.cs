@@ -21,7 +21,11 @@ internal sealed class BodyModelLoader( uint modelHash, uint partHash, bool armsO
 {
 	const float Scale = 39.37f;
 
-	public static string BoneName( TigerSkeleton s, int i ) => $"b{i:D2}_{s.NameHash[i]:x8}";
+	public static string BoneName( TigerSkeleton s, int i ) => HumanBones.Name( s.NameHash[i] ) ?? $"b{i:D2}_{s.NameHash[i]:x8}";
+
+	/// <summary>What each bone of a body carries, in the bone's own space, by the body: see <see cref="Game.EnemyFall"/>.</summary>
+	static readonly System.Collections.Concurrent.ConcurrentDictionary<uint, BBox?[]> _carried = new();
+	public static BBox?[] CarriedBy( uint body ) => _carried.GetValueOrDefault( body );
 
 	protected override object Load()
 	{
@@ -129,6 +133,7 @@ internal sealed class BodyModelLoader( uint modelHash, uint partHash, bool armsO
 			builder.AddBone( BoneName( skeleton, i ), skeleton.ModelPosition[i] * Scale, skeleton.ModelRotation[i], carried[i] ?? default,
 				p >= 0 && p < i ? BoneName( skeleton, p ) : null );
 		}
+		if ( skeleton is not null ) _carried[modelHash] = carried;
 		return MarathonMount.Holding( builder.Create() );
 	}
 

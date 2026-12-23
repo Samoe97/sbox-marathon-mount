@@ -29,6 +29,7 @@ public struct MarathonSurface : ISurface
 	float2 GlowFit;
 	float MarkingSheet;
 	float GlowStrength = 1.5;
+	float NoTangents;     // the mesh has none: they are worked out from how the texture lies on the screen
 	float OpacityInRed;
 	float OpacityScale;
 	float OpacityOffset = 1;
@@ -47,7 +48,17 @@ public struct MarathonSurface : ISurface
 			normalTs.xy = i.Sample( Normal, i.Uv ).rg * 2.0 - 1.00392163;
 			normalTs.z = sqrt( saturate( 1.0 - dot( normalTs.xy, normalTs.xy ) ) );
 		}
-		o.Normal = TransformNormal( normalTs, i.Normal, i.TangentU, i.TangentV );
+		float3 tangentU = i.TangentU, tangentV = i.TangentV;
+		if ( NoTangents > 0.5 )
+		{
+			float3 along = ddx( i.Position ) * i.UvDdy.y - ddy( i.Position ) * i.UvDdx.y;
+			along *= i.UvDdx.x * i.UvDdy.y - i.UvDdy.x * i.UvDdx.y < 0.0 ? -1.0 : 1.0;
+			along -= i.Normal * dot( along, i.Normal );
+			float length2 = dot( along, along );
+			tangentU = length2 > 1e-20 ? along / sqrt( length2 ) : normalize( cross( abs( i.Normal.z ) > 0.9 ? float3( 1, 0, 0 ) : float3( 0, 0, 1 ), i.Normal ) );
+			tangentV = cross( i.Normal, tangentU );
+		}
+		o.Normal = TransformNormal( normalTs, i.Normal, tangentU, tangentV );
 
 		o.Roughness = BaseRoughness;
 		o.Metalness = BaseMetalness;

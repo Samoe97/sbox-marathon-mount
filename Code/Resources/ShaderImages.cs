@@ -135,6 +135,18 @@ internal sealed class ShaderImages( MarathonMount mount )
 		return new DxilRunner.Image( Math.Max( 1, info.Width >> mip ), Math.Max( 1, info.Height >> mip ), mips.ToArray() );
 	}
 
+	/// <summary>Lets go of everything nobody uses, once a map is loaded: that can be hundreds of megabytes.</summary>
+	public void Trim()
+	{
+		lock ( _images )
+		{
+			foreach ( var key in _idle ) _images.Remove( key );
+			_idle.Clear();
+			_free.Clear();
+			_spare = 0;
+		}
+	}
+
 	public void Clear()
 	{
 		lock ( _images )

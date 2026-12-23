@@ -38,20 +38,28 @@ What a row is depends on the class of its data: scenery, terrain, collision, lig
 - **Sun** (`MapLayout.SunOf`): data class `80808346` holds the time the map is played at (`0x18`, a share of the day) and a tag
   (`80808349`) that names four paths of directions over the day. The first is taken for the sun's, because it fits the light in the
   game's pictures: 11 degrees up on Dire Marsh, 37 on Perimeter.
-- **Colours are ours** (`MapLook` in `MapCatalog.cs`): sun, shade, distance fog and haze are matched by eye to official pictures. The
-  game's atmosphere materials are the same on every map and hold no colours; the running game fills them in.
-  For Sanctuary and Cryo there was little to go by.
-- Outpost is played at night: a dim blue sun as the moon. Windows Central and the Fandom wiki describe it as dark.
+- **Colours are ours** (`MapLook` in `MapCatalog.cs`), measured from pictures that Bungie's artists put on ArtStation. The game's
+  atmosphere and sky materials come out black when their shaders are run: the running game fills their colours in. Aimed for (sRGB):
+
+  | Level | Sky | Rest |
+  | --- | --- | --- |
+  | Outpost | (70,90,101) high up, (55,63,82) low | dark teal overcast, thick fog, dark rooms with strongly coloured lamps |
+  | Perimeter | (73-91,105-113,130), up to (150,165,175) by the sun | pale blue-grey overcast, small pale sun |
+  | Dire Marsh | (215,222,205) by the sun, (65-85,85-105,103-120) high up | milky green-white air, purple planet |
+
+  Pictures: the "Marathon Art Blast" in ArtStation Magazine, and the pages of Dylan Teter, Justin Mayle, Sebastian Roland, Griffin Bajor
+  and Madison Parker. Sanctuary and Cryo Archive still have their older look and s&box's own sky.
+- **Sky** (`MapSky.cs`, `marathon_sky.shader`): an overcast from top to horizon, brighter round the sun. The cloud pattern is the game's own noise
+  (`80A5EC07`), and planets have the game's own textures, places and sizes. Colours, how thick the clouds are and how they are put
+  together are ours. The map's fog isn't laid over the sky: that hid the clouds.
+- Values meant for a material must be declared as material inputs in the shader. With `Attribute( "..." )` they are ignored without a word.
+- **Haze** is weak (0.015 to 0.03): strong haze swallows the light of the sky and of everything far away.
 - **Grading** (`MapSceneLoader`, object "Grade"): a global volume with ACES tone mapping, more saturation (`MapLook.Vivid`) and bloom
-  (`MapLook.Glow`). It takes the place of the player's own tone mapping. Exposure is fixed, or the night on Outpost would be brightened away,
+  (`MapLook.Glow`). It takes the place of the player's own tone mapping. Exposure is fixed, or dark Outpost would be brightened away,
   so brightness is set by the lights alone. More contrast, or saturation above about 1.2, turns the dark parts black.
 - **Motes** (`MapMotes.cs`): specks adrift round the viewer, in the colour of the haze. Ours, after the game's pictures.
-- **What was aimed for:** Perimeter cool blue haze over dark ground and bright paint; Dire Marsh milky grey-green air; Outpost deep blue night
-  with yellow and white standing out. Sanctuary and Cryo were only made as bright as before under the new tone mapping.
-- The sky is s&box's own atmosphere, lit by the sun's colour. A brighter sun makes a brighter sky.
-- **Not drawn**: the game's sky models, listed in `8080837C` (data class `80808378`; count at `0x08`, entries of `0x90` bytes from `0x80`: matrix,
-  bounds, model at `+0x60`, order at `+0x64`): a cloud dome 18 km wide, something 110 km wide and many cloud cards. They are
-  transparent stages (8 and 10) and rely on colours of the running game.
+- **Not drawn**: the game's sky models themselves, listed in `8080837C` (data class `80808378`; count at `0x08`, entries of `0x90` bytes from
+  `0x80`: matrix, bounds, model at `+0x60`, order at `+0x64`): cloud sheets and cards, nebulae, stars, rings.
 - `tools/look.cs` tries colours on an open map without a restart. `tools/measure/` has `things`, `sky`, `skymodels` and `atmos`, which list the data.
 
 ## Lamps
@@ -67,8 +75,8 @@ first material is at `0xF4`. That material's constants hold the rest (`MapLamps.
   of the outer angle. The light points along the lamp's Y axis.
 
 The strengths differ five hundredfold, for a camera whose exposure adapts. s&box's doesn't, so `MarathonMap` squeezes
-them (`LampStrength`, power 0.6). That squeeze is ours, not the game's. The lamps nearest the camera are lit (120, fewer on
-lower quality), without shadows.
+them (`MapLook.Lamps`, power 0.6). That squeeze is ours, not the game's. The lamps nearest the camera are lit (32 to 120, by
+quality), without shadows.
 
 ## Collision
 
@@ -82,7 +90,18 @@ rest is made in 12 m squares within 110 m (70 m on Cryo Archive) of players, ene
 4 ms a frame, and dropped at half as far again. Squares around the places to spawn are always kept.
 
 The engine measures the world for its navigation mesh before the map is there, and doesn't look again by itself.
-`MarathonMap.Navigate` sets the bounds, builds the ground once, and asks for each square within 60 m of players and enemies.
+`MarathonMap` sets the bounds with an empty grid and makes squares one by one near enemies only. Without enemies there is no navigation mesh,
+which used to take over a gigabyte. Far squares are dropped again.
+
+## Quality levels
+
+`MapQuality.cs`: `marathon_map_quality` 0 by itself, 1 performance, 2 low, 3 medium, 4 high. It holds from the next map on. By itself it takes performance
+below 24 GB of memory or 7.5 GB of video memory, low below 40 or 9.5, medium below 60 or 14, else high.
+
+- Lower levels show small pieces less far, keep only coarse versions of far pieces and ground, solid ground nearer the player, fewer lamps, and a shorter shadow distance.
+- All levels: map vertices are 32 bytes, without tangents (the shader works them out from the picture; at most 0.07 of 255 off). Unpacked blocks and
+  pictures of the packages are let go once a map stands (`KeepBlocks`, `Images.Trim`).
+- s&box doesn't let mounts call the garbage collector, so what loading leaves behind goes when .NET sees fit.
 
 ## What costs a frame
 
@@ -113,5 +132,5 @@ level, open ground next to the game's own crates and containers.
 
 ## Not there yet
 
-See [status.md](status.md) for what is open and untested. Not built: doors, containers and other placed entities; the game's own sky models.
+See [status.md](status.md) for what is open and untested. Not built: doors, containers and other placed entities; the game's own cloud sheets, nebulae and rings.
 Large rocks are blurry close up, because a whole one gets a single small baked texture.

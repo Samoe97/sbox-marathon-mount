@@ -28,6 +28,9 @@ public sealed class MarathonMount : BaseGameMount
 
 	readonly KrakenPool _kraken = new();
 	readonly BlockCache _blocks = new();
+	/// <summary>How many decoded blocks of the packages are kept; see <see cref="BlockCache"/>.</summary>
+	internal void KeepBlocks( int most ) => _blocks.Keep( most );
+
 
 	/// <summary>64-bit hash -> tag hash, gathered from every package.</summary>
 	internal Dictionary<ulong, uint> Hash64 { get; } = new();
@@ -757,8 +760,12 @@ public sealed class MarathonMount : BaseGameMount
 			// A gun is offered as a weapon.
 			// A runner comes whole, on the skeleton it was made for: several have the same number of bones.
 			var runner = RunnerCatalog.Of( model );
-			var loader = new BodyModelLoader( model, runner?.Skeleton ?? rig, pieces: runner?.Pieces );
-			if ( !_named.Add( model ) || !_index.Visible.Contains( model ) ) loader.Flags |= ResourceFlags.DeveloperOnly;
+			BodyModelLoader Loader() => new( model, runner?.Skeleton ?? rig, pieces: runner?.Pieces );
+			var loader = Loader();
+			// A runner is listed once, under its name. Add-ons that offer models as player models look for "character" in the path
+			// and make the title from its last part.
+			if ( runner is not null ) context.Add( ResourceType.Model, $"characters/runners/{FileName( RunnerCatalog.Title( runner ) )}", Loader() );
+			if ( runner is not null || !_named.Add( model ) || !_index.Visible.Contains( model ) ) loader.Flags |= ResourceFlags.DeveloperOnly;
 			else count++;
 			context.Add( ResourceType.Model, $"characters/{model:x8}", loader );
 		}

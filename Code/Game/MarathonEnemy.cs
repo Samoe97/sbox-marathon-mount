@@ -682,8 +682,9 @@ public sealed class MarathonEnemy : BaseNpc
 			return true;
 		}
 		ShowDeath( WorldPosition + Vector3.Up * 1.1f * Metre );
-		float time = Info is { Clips.Deaths.Length: > 0 } ? Act( System.Random.Shared.FromArray( Info.Clips.Deaths ), true ) : 0;
-		Leave( death, time + 12 );
+		uint clip = Info is { Clips.Deaths.Length: > 0 } ? System.Random.Shared.FromArray( Info.Clips.Deaths ) : 0;
+		ShowFall( clip );
+		Leave( death, (MarathonMount.Current?.Clip( clip )?.Duration ?? 0) + 12 );
 		return true;
 	}
 
@@ -715,6 +716,9 @@ public sealed class MarathonEnemy : BaseNpc
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
 	void ShowAction( uint clip, bool hold ) => Body?.Play( clip, hold: hold );
+
+	[Rpc.Broadcast( NetFlags.HostOnly )]
+	void ShowFall( uint clip ) => Body?.Die( clip );
 
 	[Rpc.Broadcast( NetFlags.HostOnly )]
 	void ShowWeakPointHit() => Body?.ShieldStruck();
@@ -750,10 +754,13 @@ public sealed class MarathonEnemy : BaseNpc
 	{
 		base.OnUpdate();
 		if ( !Body.IsValid() ) return;
-		Body.Velocity = Moving;
-		Body.AimAt = Aiming ? AimPoint : null;
-		Body.LookAt = Looking ? AimPoint : null;
-		Body.Airborne = IsAirborne;
+		if ( Mood >= 0 )
+		{
+			Body.Velocity = Moving;
+			Body.AimAt = Aiming ? AimPoint : null;
+			Body.LookAt = Looking ? AimPoint : null;
+			Body.Airborne = IsAirborne;
+		}
 		LetFall();
 		Body.Mood = Mood;
 		Body.Shielded = BarrierUp;

@@ -10,7 +10,7 @@ Reads Marathon (Steam app 3065800) from the player's own install and offers its 
 - **Characters:** 379 skinned models are listed as plain models.
 - **Props:** about 2,270 are listed, coloured by the game's own shaders.
 
-- **Maps (in progress):** Perimeter, Dire Marsh, Outpost, Sanctuary and Cryo Archive are listed in the map picker. How much of a map is there at once goes by the computer's memory; the console variable `marathon_map_quality` (1 low, 2 medium, 3 high, 0 by itself) overrides it from the next map on. s&box is best restarted before changing from one to another. **Where things stand and what is next: [docs/status.md](docs/status.md).**
+- **Maps (in progress):** Perimeter, Dire Marsh, Outpost, Sanctuary and Cryo Archive are listed in the map picker. How much of a map is there at once goes by the computer's memory; the console variable `marathon_map_quality` (1 performance, 2 low, 3 medium, 4 high, 0 by itself) overrides it from the next map on. s&box is best restarted before changing from one to another. **Where things stand and what is next: [docs/status.md](docs/status.md).**
 
 ## Install in the normal game
 

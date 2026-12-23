@@ -4,7 +4,10 @@ Weapons, enemies, characters and props work and are in `build/Marathon`, and so 
 
 New on 2026-12-23, tried in the editor only, not yet by the user:
 
-- **Looks:** new light, colour grading, bloom and drifting specks on every map (`maps.md`, "Sun, sky and air"). Matched by eye; the user may want them tuned (`MapLook` in `MapCatalog.cs`, tried out with `tools/look.cs`).
+- **Dead bodies fall to the ground** instead of freezing in the air, checked on Outpost (80 deaths) and a flat map (`enemies.md`, "Bodies fall"). The first version, tried by the user, still stopped a foot or two up; this one hasn't been tried by them yet.
+- **Runners as player models:** made to fit the Workshop add-on "Modular Player Model Changer" by its own rules, but not tried in it (`enemies.md`, "As player models").
+- **Performance level:** a new, lightest map quality for computers with less memory (`maps.md`, "Quality levels"), and less memory on every level.
+- **Looks:** Outpost, Perimeter and Dire Marsh have new skies with clouds and planets, and light and fog matched to pictures by the game's own artists (`maps.md`, "Sun, sky and air"). Tuned with `tools/look.cs`. Sanctuary and Cryo Archive keep the older look.
 - **Hits and deaths** made from the game's own pictures (`effects.md`, "Hits and deaths").
 - **162 runners** as NPCs, with their own headings in the spawn menu (`enemies.md`, "Runners"). About twenty skins are called "Unlisted NN": their names weren't found.
 - **Turrets** stand where they are put and face the right way.
@@ -25,16 +28,22 @@ New on 2026-12-23, tried in the editor only, not yet by the user:
 
 ## Maps: speed and memory
 
-Measured in the editor on a 32 GB computer. Private memory; an editor without a map takes 6 to 6.5 GB of it.
+Measured on 2026-12-23 on the weaker computer (i7-14700, RTX 4060 Ti 8 GB, 32 GB), in the editor at 3440x1440, running at 8 m/s for 10 s.
+Memory is the editor's private memory; the editor alone takes 7.4 to 8 GB of it.
 
-| Map | Once loaded | After flying about |
-| --- | --- | --- |
-| Outpost, high | 11 GB | 16.3 GB |
-| Outpost, low | 9.4 GB | 12.1 GB |
-| Dire Marsh, high | 10.6 GB | 12.7 GB (14.9 GB before) |
+| Map, on performance | Frames a second | Worst frame | Over 40 ms, in 10 s | Peak memory |
+| --- | --- | --- | --- | --- |
+| Sanctuary | 101 | 33 ms | 0 | 8.6 GB |
+| Perimeter | 103 | 48 ms | 1 | 10.6 GB |
+| Dire Marsh | 95 | 128 ms | 4 (15 in 40 s) | 11.2 GB |
+| Outpost | 93 | 73 ms | 8 | 11.1 GB |
+| Cryo Archive | 86 | 63 ms | 3 | 11.8 GB |
 
-Perimeter takes 13 GB after a 40 s run. Cryo Archive takes 15 to 16 GB, and went past 21 GB while its materials were being prepared on a first visit, with other tests running. Sanctuary took 9 GB. Low and medium have only been tried on Outpost (low).
-On Dire Marsh the same flight went from 23 to 158 fps at a runner's speed and from 16 to 131-144 fps at 25 m/s. Outpost does 37 to 75 fps on high.
+Dire Marsh on low: 85 fps, worst 108 ms, 10 over 40 ms (65 fps before). Jumping between far places in quick succession piles up more: Outpost reached 12.9 GB that way.
+
+Before this, Perimeter took about 3 GB plus garbage on top of the editor, and Outpost and Cryo Archive ran out of memory there. On performance a standing
+Perimeter now takes about 1.6 GB, Dire Marsh 2.0 and Outpost 2.15; Outpost on high 4.2. Medium and high haven't been measured again at
+full size since, and nothing has been measured on a computer with 16 GB.
 
 What slows a map down is the engine setting up everything it draws anew, 50 to 80 ms each time. See "What costs a frame" in `maps.md`.
 
@@ -64,13 +73,13 @@ work; `tools/measure/bakehash.body` can compare the two. The walls are all there
 ## Maps: what works
 
 - All five open and show everything in sight. After a teleport everything is there within 2.5 s.
-- Each has its own light, sky, fog and haze (see `maps.md`). Fog and haze cost next to nothing on Perimeter (220 to 255 fps with or without).
+- Each has its own light, fog and haze (see `maps.md`). Haze costs a quarter of a millisecond.
 - Enemies find their way and notice the player on Perimeter, Dire Marsh and Outpost. They hurt the player on Perimeter and Outpost; on Dire Marsh none did in one 16 s test, not looked into. Guns hit walls and kill enemies on Perimeter.
 - Weapons, props and enemies looked and behaved as before in a sample (three guns, 48 props, four enemies).
 
 ## Maps: left to do
 
-1. The game's own sky: clouds, planet and rings (`8080837C`, below), and better colours for the light if a source is found.
+1. Skies: the game's cloud sheets, nebulae and rings (`8080837C`) aren't drawn. Sanctuary and Cryo Archive could be matched to artists' pictures too.
 2. Memory when changing maps; Cryo's list above.
 3. `tools/map-fight.cs` on Cryo and Sanctuary, and again on Dire Marsh; the map picker in s&box.
 4. Nice to have: sharper large rocks, doors and containers.

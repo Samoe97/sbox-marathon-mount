@@ -39,13 +39,13 @@ bash tools/editor.sh
 | `run.sh jets-play.cs` | drops, hurts and kills robots and logs their jets |
 | `run.sh sounds.cs` | plays every gun sound, a beam and a fight, then lists anything still playing 9 s later (should be none) |
 | `run.sh shield.cs` | shoots the assault trooper's shield from every side, on its weak point and until it breaks; pictures in `out/shield_<n>.png` |
-| `shader.sh [name]` | compiles a shader of the mount (`marathon`, `marathon_jet`, `marathon_shield` or `marathon_gel`); the editor must be closed |
+| `shader.sh [name]` | compiles a shader of the mount (`marathon`, `marathon_jet`, `marathon_shield`, `marathon_gel`, `marathon_ground` or `marathon_sky`); the editor must be closed |
 | `run.sh hud.cs` | the held gun's crosshair or reticle, into `out/hud.png` |
 | `run.sh clip-groups.body` | gun clips grouped by the rig they were made on |
 | `uiw.py` | dumps the game's UI widget graphs |
 | `run.sh map.cs` | opens the map named in `out/map.txt`: `perimeter`, `dire_marsh`, `outpost`, `cryo_archive` or `sanctuary`. Flies the player there, then puts them on the ground |
 | `run.sh map-shot.cs` | pictures of the open map; `out/map-shot.txt`: name x y z yaw pitch [fov], in metres. `python tools/sheet.py name...` puts them on one sheet |
-| `run.sh look.cs` | tries sun, sky, fog and haze on the open map; `out/look.txt`, see the script |
+| `run.sh look.cs` | tries sun, sky, planets, lamps, fog and haze on the open map; `out/look.txt`, see the script |
 | `try.sh look.txt name` | tries a look (file in `out/`, keys as in `look.cs`) and takes the `map-shot.txt` pictures with it, `out/<name>_*.png` |
 | `try-window.sh look.txt name` | the same in the player's real window, from the place in `out/window-shot.txt` (x y z yaw pitch); `out/w_<name>.png` |
 | `run.sh measure/hitches.cs` | runs over the open map for 40 s and says what the frames that stick out were spent on |
@@ -56,6 +56,8 @@ bash tools/editor.sh
 | `run.sh menu.cs` | what the spawn menu lists for Marathon, and whether its order holds |
 | `run.sh menu-open.cs` | opens the real spawn menu; `out/menu-open.txt`: page and option (`WeaponsPage Marathon`, `NpcsPage Marathon`, `PropsPage Marathon Weapons`). `sbox-cli --call ui_screenshot` then takes a picture |
 | `run.sh toolbar.body` | picks up one of every gun and collects their toolbar icons in `out/toolbar.png`, then leaves six in the opened toolbar for a `ui_screenshot` |
+| `run.sh deaths.cs` | follows the deaths of the kinds in `out/kills.txt` on an open map, ten times a second, and lists bodies that rest on nothing |
+| `run.sh fall.cs` | kills the kinds in `out/kills.txt` and says how the bodies come to rest; pictures in `out/map_c<n>.png` |
 | `run.sh kills.cs` | kills the kinds in `out/kills.txt` and says how soon and how often the kill feed shows each, and when the bodies go |
 | `profile.sh [seconds]` | flies over the open map with the engine's profiler on; `out/fly.txt`: x y z yaw speed (metres) |
 | `slowframe.py [from] [to] [count]` | what the slowest frames of that recording were spent on |

@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Threading;
 using Marathon.Formats;
+using Marathon.Tiger;
 
 namespace Marathon.Game;
 
@@ -12,7 +13,6 @@ namespace Marathon.Game;
 public sealed class MarathonMap : Component
 {
 	const float Metre = MapModels.Metre;
-	const int Workers = 24;
 	/// <summary>Fewer, as the player is already walking around.</summary>
 	const int Refiners = 4;
 	/// <summary>How many make what comes into sight later.</summary>
@@ -45,7 +45,19 @@ public sealed class MarathonMap : Component
 		public volatile bool Wanted, WantedFine, Making, Empty;
 	}
 	Piece[] _pieces = [];
-	readonly List<SceneObject> _ground = new();
+	/// <summary>A tile of ground: a coarse one that is always there, and a fine one while the camera is near.</summary>
+	sealed class Tile
+	{
+		public uint Tag;
+		public BBox Box;
+		public SceneObject Object, Fine;
+		public bool WantedFine, Making;
+	}
+	readonly List<Tile> _ground = new();
+	readonly ConcurrentQueue<Tile> _wishedTiles = new();
+	/// <summary>The level of detail of ground that isn't near.</summary>
+	const int FarGround = 2;
+	MapModels.BlendMaps _blends;
 	MapSolids _solids;
 	readonly ConcurrentQueue<Action> _ready = new();
 	/// <summary>Better materials. Any change to one makes the engine set up everything it draws anew, so they are changed many at once.</summary>
@@ -69,9 +81,12 @@ public sealed class MarathonMap : Component
 	protected override async Task OnLoad()
 	{
 		if ( MapKind.Of( Map ) is not { } kind || MarathonMount.Current is not { } mount ) return;
+		LampStrength = kind.Look.Lamps;
 		_quality = MapQuality.Current;
 		_stop = new();
 		MapModels.Hurry = true;
+		mount.KeepBlocks( BlockCache.Busy );
+		(MapModels.Coarse, MapModels.Far, MapModels.MostLevels) = (_quality.Coarse, _quality.Far, _quality.Levels);
 		var token = _stop.Token;
 		LoadingScreen.Title = $"Loading {kind.Title}";
 
@@ -89,11 +104,34 @@ public sealed class MarathonMap : Component
 		Report += $"ground by {clock.ElapsedMilliseconds} ms; ";
 		_ = Walk( _solids, token );
 		_lamps = layout.Lamps.Where( l => l.Reach > 0.3f ).Select( l => new Light { Lamp = l } ).ToArray();
-		_ = Draw( mount, layout, kind.Sight * _quality.Sight, token );
+		LoadingScreen.Title = $"Loading {kind.Title}: scenery";
+		_ = Draw( mount, layout, kind.Sight * _quality.Sight, _quality.Sizes, token );
+		// The engine cleans up its memory when the loading screen goes, and making all this leaves a lot to clean up.
+		while ( !_loaded && !token.IsCancellationRequested && this.IsValid() && clock.Elapsed.TotalSeconds < LongestLoad )
+		{
+			Take( 12 );
+			await GameTask.DelayRealtime( 1 );
+		}
+	}
+
+	protected override void OnStart()
+	{
+		if ( Application.IsDedicatedServer || MarathonMount.Current is not { } mount || MapKind.Of( Map )?.Look.Sky?.Make( mount ) is not { } sky ) return;
+		foreach ( var box in Scene.GetAllComponents<SkyBox2D>() ) box.SkyMaterial = sky;
+	}
+
+	/// <summary>Seconds after which the player is let in, whatever is still missing.</summary>
+	const float LongestLoad = 40;
+
+	/// <summary>Creates what the workers have finished, for so many milliseconds.</summary>
+	void Take( double most )
+	{
+		var clock = System.Diagnostics.Stopwatch.StartNew();
+		while ( clock.Elapsed.TotalMilliseconds < most && _ready.TryDequeue( out var add ) ) add();
 	}
 
 	/// <summary>Makes the models in sight on worker threads, and then those that come into sight. The main thread puts them in the world, a few each frame.</summary>
-	async Task Draw( MarathonMount mount, MapLayout layout, float share, CancellationToken token )
+	async Task Draw( MarathonMount mount, MapLayout layout, float share, float sizes, CancellationToken token )
 	{
 		var clock = System.Diagnostics.Stopwatch.StartNew();
 		var spawn = Scene.GetAllComponents<SpawnPoint>().FirstOrDefault()?.WorldPosition ?? Vector3.Zero;
@@ -101,10 +139,11 @@ public sealed class MarathonMap : Component
 		await GameTask.MainThread();
 		if ( token.IsCancellationRequested ) return;
 		blends.Create();
-		var pieces = await GameTask.RunInThreadAsync( () => Survey( mount, layout, share ) );
+		var pieces = await GameTask.RunInThreadAsync( () => Survey( mount, layout, share, sizes ) );
 		await GameTask.MainThread();
 		if ( token.IsCancellationRequested ) return;
 		_pieces = pieces;
+		_blends = blends;
 		_tiles = layout.Ground.Count();
 		Wish( spawn, 1 );
 		var tiles = new ConcurrentQueue<uint>( layout.Ground );
@@ -119,10 +158,12 @@ public sealed class MarathonMap : Component
 			}
 			await Work( mount, token, false );
 		}
-		await GameTask.WhenAll( Enumerable.Range( 0, Workers ).Select( _ => Tiles() ) );
+		await GameTask.WhenAll( Enumerable.Range( 0, _quality.Workers ).Select( _ => Tiles() ) );
 		Report += $"all {_pieces.Count( p => p.Wanted )} pieces in sight of {_pieces.Length} after {clock.ElapsedMilliseconds} ms; ";
 		_loaded = _arriving = true;
 		MapModels.Hurry = false;
+		mount.KeepBlocks( BlockCache.Idle );
+		mount.Images.Trim();
 		for ( int i = 0; i < Followers; i++ ) _ = Work( mount, token, true );
 		int rough = mount.RoughMaterials.Count;
 		async Task Refine() { while ( !token.IsCancellationRequested && await MapModels.Refine( mount, _refined.Enqueue ) ) { } }
@@ -131,6 +172,7 @@ public sealed class MarathonMap : Component
 		while ( !token.IsCancellationRequested )
 		{
 			await Refine();
+			mount.Images.Trim();
 			await GameTask.DelayRealtime( 500 );
 		}
 	}
@@ -140,7 +182,8 @@ public sealed class MarathonMap : Component
 
 	/// <summary>Every mesh of the map and from where it can be seen, without its geometry.</summary>
 	/// <param name="share">See <see cref="MapKind.Sight"/>.</param>
-	static Piece[] Survey( MarathonMount mount, MapLayout layout, float share )
+	/// <param name="sizes">See <see cref="MapQuality.Sizes"/>.</param>
+	static Piece[] Survey( MarathonMount mount, MapLayout layout, float share, float sizes )
 	{
 		var scenery = layout.Scenery.ToArray();
 		var pieces = new Piece[scenery.Length];
@@ -157,7 +200,7 @@ public sealed class MarathonMap : Component
 					pieces[i] = new()
 					{
 						Tag = scenery[i].Key, Transforms = places, Seen = new byte[places.Length], Middle = box.Center, Wide = box.Size.Length / 2,
-						Reach = sight.Reach == 0 ? 0 : (sight.Reach * (radius > Large ? 1 : share) + radius) * Metre,
+						Reach = (MathF.Min( sight.Reach == 0 ? float.MaxValue : sight.Reach * (radius > Large ? 1 : share), radius * sizes ) + radius) * Metre,
 					};
 				}
 				catch ( Exception e ) { Log.Warning( $"Marathon: map piece {scenery[i].Key:x8}: {e.Message}" ); }
@@ -168,18 +211,62 @@ public sealed class MarathonMap : Component
 
 	async Task Ground( MarathonMount mount, uint tag, MapModels.BlendMaps blends )
 	{
-		if ( await MapModels.Ground( mount, tag, blends ) is not { } builder ) return;
+		if ( await MapModels.Ground( mount, tag, blends, FarGround ) is not { } builder ) return;
 		_ready.Enqueue( () =>
 		{
-			_ground.Add( Prepare( new SceneObject( Scene.SceneWorld, MarathonMount.Holding( builder.Create() ), global::Transform.Zero ), true ) );
+			var model = MarathonMount.Holding( builder.Create() );
+			_ground.Add( new() { Tag = tag, Box = model.Bounds, Object = Prepare( new SceneObject( Scene.SceneWorld, model, global::Transform.Zero ), true ) } );
 			_made++;
 		} );
+	}
+
+	/// <summary>Makes a tile's fine version.</summary>
+	async Task Ground( MarathonMount mount, Tile tile )
+	{
+		ModelBuilder builder = null;
+		try { builder = await MapModels.Ground( mount, tile.Tag, _blends, 0 ); }
+		catch ( Exception e ) { Log.Warning( $"Marathon: ground {tile.Tag:x8}: {e}" ); }
+		_ready.Enqueue( () =>
+		{
+			var model = builder is null ? null : MarathonMount.Holding( builder.Create() );
+			_made++;
+			_arrivals.Add( () =>
+			{
+				tile.Making = false;
+				if ( tile.WantedFine && model is not null ) tile.Fine = Prepare( new SceneObject( Scene.SceneWorld, model, global::Transform.Zero ), true );
+			} );
+		} );
+	}
+
+	/// <summary>Switches tiles of ground between coarse and fine, and asks for what is missing.</summary>
+	void WishGround( Vector3 eye )
+	{
+		foreach ( var tile in _ground )
+		{
+			float away = tile.Box.ClosestPoint( eye ).Distance( eye ), near = _quality.Ground * Metre;
+			tile.WantedFine = away < (tile.Fine is null ? near : near + Step);
+			if ( tile.WantedFine && tile.Fine is null && !tile.Making && !_rushing )
+			{
+				tile.Making = true;
+				_wishedTiles.Enqueue( tile );
+			}
+			if ( !tile.WantedFine && tile.Fine is not null )
+			{
+				Retire( tile.Fine );
+				tile.Fine = null;
+			}
+			bool coarse = tile.Fine is null;
+			if ( tile.Object.RenderingEnabled != coarse ) tile.Object.RenderingEnabled = coarse;
+			if ( tile.Fine is { RenderingEnabled: false } ) tile.Fine.RenderingEnabled = true;
+		}
 	}
 
 	/// <summary>What the camera needs and isn't there yet, nearest first. Replaced whenever the camera has moved.</summary>
 	ConcurrentQueue<(Piece Piece, bool Fine)> _wished = new();
 	/// <summary>Models put in the world so far, and how many that were when they were last switched.</summary>
 	int _made, _shown;
+
+	bool Idle => _wished.IsEmpty && _wishedTiles.IsEmpty;
 
 	/// <summary>Makes what is wished for.</summary>
 	/// <param name="stays">Waits for more when there is nothing left to do.</param>
@@ -191,6 +278,11 @@ public sealed class MarathonMap : Component
 			if ( _ready.Count > Ahead )
 			{
 				await Task.Delay( 20 );
+				continue;
+			}
+			if ( _wishedTiles.TryDequeue( out var tile ) )
+			{
+				await Ground( mount, tile );
 				continue;
 			}
 			if ( !_wished.TryDequeue( out var wish ) )
@@ -233,7 +325,7 @@ public sealed class MarathonMap : Component
 					if ( fine ) piece.Fine = instances;
 					else
 					{
-						piece.Shadow = radius > Shadowed ? ShadowReach + radius * ShadowSizes : 0;
+						piece.Shadow = radius > Shadowed ? (ShadowReach + radius * ShadowSizes) * _quality.Shadows : 0;
 						piece.Object = instances;
 						piece.Detail = some.Detail == 0 ? 0 : some.Detail * Metre + radius;
 					}
@@ -259,7 +351,7 @@ public sealed class MarathonMap : Component
 	/// How far the camera goes before pieces are switched again, how much farther than they can be seen they are on, how much
 	/// farther than their finest level is seen they have it, and how much farther still they are kept (<see cref="MapQuality.Kept"/>).
 	/// </summary>
-	const float Step = 25 * Metre, Margin = 40 * Metre, DetailMargin = 45 * Metre;
+	internal const float Step = 25 * Metre;
 	/// <summary>Seconds between switching, while the map loads and after. A runner goes some 50 m in that time; what is late by that is small and far away.</summary>
 	const float SoonLoading = 1.5f, Soon = 6;
 	/// <summary>The camera has been put somewhere else: that can't wait.</summary>
@@ -288,8 +380,8 @@ public sealed class MarathonMap : Component
 	{
 		var eye = camera.WorldPosition;
 		float gone = eye.Distance( _eye );
-		bool more = _made != _shown && (_made > _shown * 1.25f || _wished.IsEmpty && _ready.IsEmpty);
-		bool arrived = _arriving && more && _wished.IsEmpty && _ready.IsEmpty;
+		bool more = _made != _shown && (_made > _shown * 1.25f || Idle && _ready.IsEmpty);
+		bool arrived = _arriving && more && Idle && _ready.IsEmpty;
 		// Once it has slowed down, what was left out on the way is due.
 		_jumped |= eye.Distance( _last ) > Step;
 		_last = eye;
@@ -305,10 +397,10 @@ public sealed class MarathonMap : Component
 		if ( _loaded ) Better();
 		_shown = _made;
 		_next = _loaded ? Soon : SoonLoading;
-		foreach ( var tile in _ground ) if ( !tile.RenderingEnabled ) tile.RenderingEnabled = true;
+		WishGround( eye );
 		// Levels of detail go by size on screen.
-		Wish( eye, Math.Clamp( Screen.Width / 1920 / MathF.Tan( MathX.DegreeToRadian( Math.Clamp( camera.FieldOfView, 60, 120 ) / 2 ) ), 1, 2.5f ) );
-		_arriving = _jumped || _arriving && (!arrived || !_wished.IsEmpty);
+		Wish( eye, Math.Clamp( Screen.Width / 1920 / MathF.Tan( MathX.DegreeToRadian( Math.Clamp( camera.FieldOfView, 60, 120 ) / 2 ) ), 1, _quality.Wide ) );
+		_arriving = _jumped || _arriving && (!arrived || !Idle);
 		_jumped = false;
 	}
 
@@ -318,13 +410,13 @@ public sealed class MarathonMap : Component
 		var wished = new List<(float Away, Piece Piece, bool Fine)>();
 		foreach ( var piece in _pieces )
 		{
-			float reach = piece.Reach == 0 ? float.MaxValue : piece.Reach * wide + Margin;
+			float reach = piece.Reach == 0 ? float.MaxValue : piece.Reach * wide + _quality.Margin * Metre;
 			if ( piece.Object is null && piece.Middle.Distance( eye ) - piece.Wide > reach )
 			{
 				piece.Wanted = false;
 				continue;
 			}
-			float detail = piece.Detail == 0 ? 0 : (piece.Detail * wide + DetailMargin) * _quality.Detail;
+			float detail = piece.Detail == 0 ? 0 : piece.Detail * wide * _quality.Detail + _quality.Margin * Metre;
 			float nearest = float.MaxValue;
 			bool changed = false;
 			int coarse = 0, fine = 0;
@@ -389,22 +481,6 @@ public sealed class MarathonMap : Component
 		instances.SetInstances( some );
 	}
 
-	/// <summary>
-	/// The first navigation mesh is made while hardly anything but the ground is solid: the engine makes it on every core at
-	/// once, and with everything else there that took nearly 2 GB.
-	/// </summary>
-	async Task Walk( MapSolids solids, CancellationToken token )
-	{
-		var bounds = await NavigateGround( solids, token );
-		if ( token.IsCancellationRequested || !this.IsValid() ) return;
-		_ = Follow( token );
-		if ( bounds is null ) return;
-		// The engine keeps all its workers for as long as they aren't idle for 10 s together, and each grows to the size of the
-		// most crowded tile it has had.
-		await GameTask.DelayRealtime( 12000 );
-		if ( !token.IsCancellationRequested && this.IsValid() ) _ = Navigate( solids, token );
-	}
-
 	/// <summary>Keeps what is around every player and enemy solid.</summary>
 	async Task Follow( CancellationToken token )
 	{
@@ -418,54 +494,62 @@ public sealed class MarathonMap : Component
 		}
 	}
 
-	/// <summary>How far around players and enemies the navigation mesh takes in what stands on the ground.</summary>
-	const float Walked = 60 * Metre;
-
 	/// <summary>The engine's size of a tile of the navigation mesh.</summary>
 	const float NavTile = 1024;
-	/// <summary>
-	/// Tiles made at once. The engine would make 23, but keeps what it works in for only two, and that takes some 50 MB each
-	/// where many floors lie above each other. Gathering what stands in one also takes the main thread some 4 ms.
-	/// </summary>
-	const int NavTiles = 1;
 
 	/// <summary>
-	/// Keeps the navigation mesh up with the collision. The engine measures the world before the map is there and doesn't
-	/// look again by itself, so the ground is built once here, and each square after it has become solid near someone.
+	/// Keeps a navigation mesh around the enemies, and none without any. The engine would build the whole map's on every core at
+	/// once and keep what each worked in, some 50 MB; that took nearly a gigabyte. So it gets its bounds while nothing counts as
+	/// solid, and then one tile at a time.
 	/// </summary>
-	async Task<BBox?> NavigateGround( MapSolids solids, CancellationToken token )
+	async Task Walk( MapSolids solids, CancellationToken token )
 	{
-		if ( Scene.NavMesh is not { IsEnabled: true } nav ) return null;
-		while ( nav.IsGenerating && !token.IsCancellationRequested ) await GameTask.DelayRealtime( 100 );
-		if ( token.IsCancellationRequested || !this.IsValid() || solids.Bounds is not { } bounds ) return null;
+		_ = Follow( token );
+		if ( Scene.NavMesh is not { IsEnabled: true } nav || solids.Bounds is not { } bounds ) return;
+		bool Over() => token.IsCancellationRequested || !this.IsValid();
+		while ( nav.IsGenerating && !Over() ) await GameTask.DelayRealtime( 100 );
+		if ( Over() ) return;
 		nav.CustomBounds = true;
 		nav.Bounds = bounds;
-		await nav.Generate( Scene.PhysicsWorld );
-		return bounds;
-	}
+		bool bodies = nav.IncludeStaticBodies;
+		nav.IncludeStaticBodies = false;
+		try { await nav.Generate( Scene.PhysicsWorld ); }
+		finally { nav.IncludeStaticBodies = bodies; }
 
-	/// <summary>Adds what has become solid to the navigation mesh, nearest first.</summary>
-	async Task Navigate( MapSolids solids, CancellationToken token )
-	{
-		var nav = Scene.NavMesh;
-		var tiles = new HashSet<(int X, int Y)>();
+		float walked = _quality.Walked * Metre;
+		var built = new HashSet<(int X, int Y)>();
 		static int Of( float x ) => (int)MathF.Floor( x / NavTile );
-		while ( !token.IsCancellationRequested && this.IsValid() )
+		static Vector3 Middle( (int X, int Y) t ) => new Vector3( t.X + 0.5f, t.Y + 0.5f ) * NavTile;
+		while ( !Over() )
 		{
-			var near = Scene.GetAllComponents<PlayerController>().Select( x => x.WorldPosition ).Concat( Scene.GetAllComponents<NavMeshAgent>().Select( x => x.WorldPosition ) ).ToArray();
-			foreach ( var square in solids.TakeNew( near, Walked, 64 ) )
-				for ( int x = Of( square.Mins.x ); x <= Of( square.Maxs.x ); x++ )
-					for ( int y = Of( square.Mins.y ); y <= Of( square.Maxs.y ); y++ )
-						tiles.Add( (x, y) );
-			static Vector3 Middle( (int X, int Y) t ) => new Vector3( t.X + 0.5f, t.Y + 0.5f ) * NavTile;
-			var some = tiles.OrderBy( t => near.Length == 0 ? 0 : near.Min( p => p.WithZ( 0 ).DistanceSquared( Middle( t ) ) ) ).Take( NavTiles ).ToArray();
-			if ( some.Length == 0 )
+			var near = Scene.GetAllComponents<NavMeshAgent>().Select( x => x.WorldPosition.WithZ( 0 ) ).ToArray();
+			if ( near.Length == 0 )
 			{
 				await GameTask.DelayRealtime( 250 );
 				continue;
 			}
-			tiles.ExceptWith( some );
-			await GameTask.WhenAll( some.Select( t => nav.GenerateTile( Scene.PhysicsWorld, Middle( t ) ) ) );
+			// A tile made before all that stands in it was solid is made again.
+			foreach ( var square in solids.TakeNew( near, walked + NavTile, 64 ) )
+				for ( int x = Of( square.Mins.x ); x <= Of( square.Maxs.x ); x++ )
+					for ( int y = Of( square.Mins.y ); y <= Of( square.Maxs.y ); y++ )
+						built.Remove( (x, y) );
+			float Away( (int X, int Y) t ) => near.Min( p => p.Distance( Middle( t ) ) );
+			foreach ( var tile in built.Where( t => Away( t ) > walked * 1.6f + NavTile ).Take( 2 ).ToArray() )
+			{
+				nav.UnloadTile( Middle( tile ) );
+				built.Remove( tile );
+			}
+			int reach = (int)MathF.Ceiling( walked / NavTile );
+			var next = near.Select( p => (X: Of( p.x ), Y: Of( p.y )) ).Distinct()
+				.SelectMany( t => Enumerable.Range( -reach, reach * 2 + 1 ).SelectMany( x => Enumerable.Range( -reach, reach * 2 + 1 ).Select( y => (X: t.X + x, Y: t.Y + y) ) ) )
+				.Distinct().Where( t => !built.Contains( t ) ).Select( t => (Tile: t, Away: Away( t )) ).Where( t => t.Away < walked ).OrderBy( t => t.Away ).Select( t => ((int X, int Y)?)t.Tile ).FirstOrDefault();
+			if ( next is not { } some )
+			{
+				await GameTask.DelayRealtime( 250 );
+				continue;
+			}
+			built.Add( some );
+			await nav.GenerateTile( Scene.PhysicsWorld, Middle( some ) );
 			await GameTask.Yield();
 		}
 	}
@@ -541,7 +625,8 @@ public sealed class MarathonMap : Component
 		}
 	}
 
-	const float LampStrength = 0.5f;
+	/// <summary>See <see cref="MapLook.Lamps"/>.</summary>
+	internal float LampStrength = 0.5f;
 
 	protected override void OnUpdate()
 	{
@@ -549,7 +634,7 @@ public sealed class MarathonMap : Component
 		while ( _retired.TryPeek( out var oldest ) && oldest.Due ) _retired.Dequeue();
 		var clock = System.Diagnostics.Stopwatch.StartNew();
 		Cost = default;
-		while ( clock.Elapsed.TotalMilliseconds < 6 && _ready.TryDequeue( out var add ) ) add();
+		Take( 6 );
 		if ( _loaded && _nextRefined && !_refined.IsEmpty ) Better();
 
 		Cost.Made = clock.Elapsed.TotalMilliseconds;
@@ -576,6 +661,8 @@ public sealed class MarathonMap : Component
 		_stop?.Cancel();
 		if ( MarathonMount.Current is { } mount )
 		{
+			mount.KeepBlocks( BlockCache.Idle );
+			mount.Images.Trim();
 			// Not at once, for the same reason as the models: a material nobody holds is emptied, even one being drawn.
 			lock ( mount.MapMaterials )
 			{
@@ -594,7 +681,11 @@ public sealed class MarathonMap : Component
 			Retire( piece.Fine );
 		}
 		_pieces = [];
-		foreach ( var tile in _ground ) Retire( tile );
+		foreach ( var tile in _ground )
+		{
+			Retire( tile.Object );
+			Retire( tile.Fine );
+		}
 		_ground.Clear();
 		foreach ( var light in _lamps ) light.Object?.Delete();
 		foreach ( var light in _outPoints.Concat( _outSpots ) ) light.Delete();
@@ -713,7 +804,7 @@ internal sealed class MapSolids
 	/// <summary>Shapes read lately. All of them together would be some 37 million triangles, so they go when there are too many.</summary>
 	readonly ConcurrentDictionary<uint, HavokShape.Mesh> _shapes = new();
 	int _shapeIndices;
-	const int MostShapeIndices = 6_000_000;
+	const int MostShapeIndices = 2_000_000;
 	readonly HashSet<(int X, int Y)> _making = new();
 	/// <summary>Whether the ground has been asked for, and whether the squares around the first places are made.</summary>
 	bool _started, _ready;

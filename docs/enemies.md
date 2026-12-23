@@ -44,6 +44,8 @@ Blasts aren't marked as explosions: the sandbox mode would throw players across 
 
 Nine shells with their skins, 162 in all: Assassin 24, Bishop 10, Destroyer 22, Recon 18, Rook 11, Sentinel 14, Thief 22, Triage 20, Vandal 21. They shoot, dodge and die with the game's own third-person clips.
 
+**As player models:** every runner is also a model, `characters/runners/{shell}_{skin}`. The Workshop add-on "Modular Player Model Changer" lists a mounted model only if its path contains a word like "character", and accepts it only if the bones have names it knows. The game stores only hashes of its bone names, so `HumanBones.cs` gives the shared ones Source's names. The add-on remembers what it turned down by path in `player_model_changer_previews_v1.txt`, so a model that starts to fit needs a new path. Not tried yet inside the add-on. Someone new to it also sees the 737 `characters/{hash}` models in its list.
+
 - **Body:** class `8080BAAD` lists components (`8080BADB`): body, then head and hair (`8080A322`). `BodyModelLoader` joins them (`Pieces`).
 - **Skeletons:** `11F9` Thief, `12FF` Triage, `1353` Recon, `1278` Destroyer, `154A` Vandal, `1425` Bishop, `1C35` one Triage body, `0D7A` shared by Assassin, Sentinel and Rook.
 - **Clips:** made for rig piece `C2D413D4` with 60 slots.
@@ -69,6 +71,10 @@ Find `8080AE7F` at offset `i` (from 0x288 on); `shift = i - 0x288`.
 
 - A clip lists the rig pieces it was made for at `0x170`. **Matching these tells whose clip it is.** All robots share piece `522AAFD7` with 62 slots.
 - Clips run on the spot. Ground speed is measured from the planted foot.
+- **Bodies fall** (`EnemyFall.cs`). The game's death clips end in poses with the limbs still in the air, because its physics finishes them; frozen there, bodies seemed to float. `EnemyAnimator.Die` plays the clip while the body still stands, and as the hips sink below about two thirds of their height fifteen linked bodies take over (nothing in the clips marks the moment). Not later: a clip lands on a flat floor at the enemy's feet with the hips still well up, which on real ground looks like hitting an invisible floor. The Compiler follows its clip to its lowest point. Off the ground, or without a clip, that happens at once. The drone, the Compiler and the queen fall as one piece, turrets stay up, guns drop by themselves. Weights, thickness and joint limits are ours.
+- A joint's limits are widened to the pose it starts from, and speeds are capped: without that one body in sixteen was flung away.
+- **Feet on the ground:** the path mesh lies up to a foot over or under uneven ground, so `EnemyAnimator.Stand` moves the body to what is really there.
+- Each machine lets its own copy fall, so bodies can lie differently for each player.
 - A death is reported at once (`MarathonEnemy.Leave`) and the body removed 12 s after its clip. The engine's `FinishDeath` does both together, so it isn't used: delaying it delays the kill feed.
 - Names were recovered from name hashes. Those of deaths, flinches, staggers, and of the tick, drone and turret are unknown; they were chosen by looking at them.
 - **Aim grids** are additive: 8 rows of 45° (row 3 is ahead) by 5 pitches (-50, -20, 0, 20, 50). Shorter ones have 5 or 7 rows, centred.

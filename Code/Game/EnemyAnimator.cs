@@ -114,6 +114,96 @@ public sealed class EnemyAnimator : Component
 
 	public void StopAction() { Action = 0; }
 
+	EnemyFall fall;
+	float fallAt = -1;
+	Vector3[] before, speeds;
+	Vector3 drift, wasAt;
+
+	/// <summary>Plays a death clip as far as the body still stands, then lets it fall. Without one, or off the ground, it falls at once.</summary>
+	/// <returns>How long the clip leads it.</returns>
+	public float Die( uint clip )
+	{
+		if ( !Load() || fall is not null ) return 0;
+		Velocity = 0;
+		AimAt = LookAt = null;
+		Airborne = false;
+		fallAt = 0;
+		if ( kind.Role == EnemyRole.Turret ) fallAt = float.MaxValue; // it stands bolted down
+		var down = Scene.Trace.Ray( GameObject.Parent.WorldPosition + Vector3.Up * 20, GameObject.Parent.WorldPosition + Vector3.Down * 20 )
+			.IgnoreGameObjectHierarchy( GameObject.Parent ).WithoutTags( "npc", "player", "ragdoll", "trigger" ).Run();
+		if ( down.Hit && Play( clip, hold: true ) > 0 && fallAt == 0 ) fallAt = Falls( MarathonMount.Current.Clip( clip ) );
+		return fallAt == float.MaxValue ? 0 : fallAt;
+	}
+
+	/// <summary>
+	/// When a death clip starts to bring the body down. Its own landing can't be used: it lands on a flat floor where the
+	/// enemy stood, with the hips still well up, and on real ground that shows as stopping in mid-air.
+	/// </summary>
+	float Falls( TigerClip clip )
+	{
+		if ( rig.Pelvis < 0 ) return clip.Duration;
+		var turns = new Rotation[rig.Count];
+		var places = new Vector3[rig.Count];
+		var stood = rig.Skeleton.ModelPosition;
+		void At( int frame ) { rig.Sample( clip, frame, other ); rig.Solve( other, turns, places ); }
+		int last = clip.Frames - 1;
+		if ( EnemyFall.IsHuman( rig.Skeleton ) )
+		{
+			for ( int i = 0; i < last; i++ )
+			{
+				At( i );
+				if ( places[rig.Pelvis].z < stood[rig.Pelvis].z * 0.65f || places[rig.Chest].z < stood[rig.Chest].z * 0.6f ) return i / TigerClip.FramesPerSecond;
+			}
+			return last / TigerClip.FramesPerSecond;
+		}
+		// The Compiler hangs on parts that reach the ground, so its clip has to bring it down: until it is lowest.
+		int lowest = last;
+		float low = float.MaxValue;
+		for ( int i = 0; i <= last; i++ )
+		{
+			At( i );
+			if ( places[rig.Pelvis].z < low ) (low, lowest) = (places[rig.Pelvis].z, i);
+		}
+		return lowest / TigerClip.FramesPerSecond;
+	}
+
+	float sunk;
+
+	/// <summary>
+	/// The path mesh runs up to a foot over or under uneven ground, and what walks on it with it. This sets the feet on
+	/// what is really there.
+	/// </summary>
+	void Stand( float dt )
+	{
+		if ( kind.Role is EnemyRole.Turret or EnemyRole.Drone || kind.Hover > 0 || !GameObject.Parent.IsValid() ) return;
+		float want = 0;
+		if ( !Airborne )
+		{
+			var at = GameObject.Parent.WorldPosition;
+			var tr = Scene.Trace.Ray( at + Vector3.Up * 30, at + Vector3.Down * 20 ).IgnoreGameObjectHierarchy( GameObject.Parent ).WithTag( "solid" ).WithoutTags( "npc", "player", "playercontroller", "ragdoll", "trigger" ).Run();
+			if ( tr.Hit && !tr.StartedSolid ) want = tr.HitPosition.z - at.z;
+		}
+		sunk = MathX.Lerp( sunk, want, MathF.Min( 1, dt * 12 ) );
+		LocalPosition = LocalPosition.WithZ( sunk );
+	}
+
+	/// <summary>Follows how fast each bone moves, and hands them over to physics when the clip has done its part.</summary>
+	void Fall( float dt )
+	{
+		before ??= new Vector3[rig.Count];
+		speeds ??= new Vector3[rig.Count];
+		var place = Renderer.WorldTransform;
+		if ( dt > 0 && speeds.Length > 0 )
+			for ( int i = 0; i < rig.Count; i++ )
+			{
+				var at = place.PointToWorld( pos[i] * Scale );
+				speeds[i] = before[i] == default ? drift : (at - before[i]) / dt;
+				before[i] = at;
+			}
+		if ( ActionTime < fallAt && Action != 0 || fallAt == float.MaxValue ) return;
+		fall = new EnemyFall( GameObject.Parent, place, rig.Skeleton, rot, pos, speeds, Gun, rig.RightHand, BodyModelLoader.CarriedBy( kind.Model ) );
+	}
+
 	public void Fire() => fireTime = 0;
 
 	protected override void OnUpdate()
@@ -136,6 +226,16 @@ public sealed class EnemyAnimator : Component
 
 		float dt = Time.Delta;
 		thrust = default;
+		if ( fall is not null )
+		{
+			fall.Read( Renderer.WorldTransform, rot, pos, Gun, dt );
+			Write();
+			Jet( mount, dt );
+			shield?.Step( Scene.SceneWorld, dt, false, BoneWorld( EnemyShield.Bone ) );
+			return;
+		}
+		if ( dt > 0 && fallAt < 0 ) { drift = Vector3.Lerp( drift, (WorldPosition - wasAt) / dt, MathF.Min( 1, dt * 15 ) ); wasAt = WorldPosition; }
+		Stand( dt );
 		Locomotion( mount, dt );
 		Aim( mount, dt );
 
@@ -164,6 +264,7 @@ public sealed class EnemyAnimator : Component
 		rig.Solve( pose, rot, pos );
 		if ( Action == 0 && aiming > 0.01f ) PointGun();
 		if ( kind.Role == EnemyRole.Turret ) PointEye();
+		if ( fallAt >= 0 ) Fall( dt );
 		Write();
 		Jet( mount, dt );
 		if ( kind.Barrier <= 0 ) return;
@@ -198,6 +299,7 @@ public sealed class EnemyAnimator : Component
 	{
 		jets?.Dispose();
 		shield?.Dispose();
+		fall?.Dispose();
 	}
 
 	void Locomotion( MarathonMount mount, float dt )
@@ -466,7 +568,7 @@ public sealed class EnemyAnimator : Component
 			if ( bones[i] is { } bone )
 				Renderer.SetBoneTransform( bone, new Transform( pos[i] * Scale, rot[i], i == EnemyShield.Bone && kind.Barrier > 0 && !Shielded ? 0.001f : 1 ) ); // the cubes at the sheet's corners go with it
 
-		if ( Gun.IsValid() && rig.Grip >= 0 )
+		if ( Gun.IsValid() && rig.Grip >= 0 && fall is null )
 			Gun.LocalTransform = new Transform( pos[rig.Grip] * Scale, rot[rig.Grip] );
 	}
 

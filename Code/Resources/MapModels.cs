@@ -18,8 +18,8 @@ internal static class MapModels
 	const float PerMetre = 100 * Metre / 1920;
 
 	/// <summary>A piece of scenery. Beyond its last level of detail comes an empty one, so the graphics card hides it by itself.</summary>
-	/// <param name="fine">With its finest level of detail. That holds three quarters of a map's triangles and is only seen from
-	/// close by, so pieces are first made without: the next level stands in for it.</param>
+	/// <param name="fine">With the levels of detail that are only seen from close by. They hold most of a map's triangles, so pieces are first
+	/// made without: the next level stands in for them.</param>
 	/// <returns>The piece, and within how many metres it should be made again with its finest level (0 for never).</returns>
 	public static async Task<(ModelBuilder Builder, float Detail)?> Scenery( MarathonMount mount, uint tag, bool fine )
 	{
@@ -43,6 +43,10 @@ internal static class MapModels
 	/// <summary>How far away in metres its last level of detail ends; 0 for never.</summary>
 	static float Ends( StaticMesh mesh, int last ) => last < 7 && mesh.Distances[last] is > 0 and < 5000 ? mesh.Distances[last] : 0;
 
+	/// <summary>See <see cref="Game.MapQuality"/>; for the map being made.</summary>
+	public static float Coarse, Far;
+	public static int MostLevels = 8;
+
 	/// <summary>A finest level that ends nearer than this, in metres, isn't made at all. Ours; about half of them end at 1 m.</summary>
 	const float LeastDetail = 2;
 
@@ -53,10 +57,20 @@ internal static class MapModels
 		int last = Enumerable.Range( 0, 8 ).Last( i => solid.Any( p => (p.Levels >> i & 1) != 0 ) );
 		var builder = Model.Builder.WithName( $"marathon_scenery_{tag:x8}" );
 		bool any = false;
-		bool coarse = !fine && solid.Any( p => (p.Levels & 2) != 0 ) && mesh.Parts.Any( p => p.Stage is Solid or Markings or Glass && p.Levels == 1 );
-		// Without the finest level, the second is seen in its place.
-		int Levels( StaticMesh.Part p ) => coarse ? p.Levels & ~1 | p.Levels >> 1 & 1 : p.Levels;
-		var kept = Worthwhile( mesh.Parts.Where( p => p.Stage is Solid or Markings or Glass ).Select( p => (Levels( p ), p.Primitive == 5 ? p.Count : p.Count / 3) ).ToArray(), coarse ? 1 : 0, last );
+		// The first level that is still seen from this far away. Those before it are left out, and it is seen from right before the piece.
+		int From( float least )
+		{
+			int level = 0;
+			while ( level < last && mesh.Distances[level] < least && solid.Any( p => (p.Levels >> level + 1 & 1) != 0 ) ) level++;
+			return level;
+		}
+		int near = From( Coarse ), first = fine ? near : Math.Max( near, From( Far ) );
+		if ( !fine && first == 0 && solid.Any( p => (p.Levels & 2) != 0 ) && mesh.Parts.Any( p => p.Stage is Solid or Markings or Glass && p.Levels == 1 ) ) first = 1;
+		int left = (1 << first) - 1;
+		// What only is in levels that are never made would be missing for good.
+		int Levels( StaticMesh.Part p ) => (p.Levels & ~left) is > 0 and var rest ? rest
+			: first == near && !solid.Any( o => o.Material == p.Material && (o.Levels & ~left) != 0 ) ? 1 << first : 0;
+		var kept = Worthwhile( mesh.Parts.Where( p => p.Stage is Solid or Markings or Glass ).Select( p => (Levels( p ), p.Primitive == 5 ? p.Count : p.Count / 3) ).ToArray(), first, last );
 		int seen = kept.Aggregate( 0, ( all, level ) => all | 1 << level );
 		foreach ( var part in mesh.Parts.Where( p => p.Stage is Solid or Markings or Glass && (Levels( p ) & seen) != 0 ) )
 		{
@@ -79,7 +93,7 @@ internal static class MapModels
 		if ( !any ) return null;
 		for ( int i = 1; i < kept.Count; i++ ) builder.WithLodDistance( i, mesh.Distances[kept[i] - 1] * PerMetre );
 		if ( Ends( mesh, last ) > 0 ) builder.WithLodDistance( kept.Count, mesh.Distances[last] * PerMetre );
-		return (builder, coarse && mesh.Distances[0] > LeastDetail ? mesh.Distances[0] : 0);
+		return (builder, first > near && mesh.Distances[first - 1] > LeastDetail ? mesh.Distances[first - 1] : 0);
 	}
 
 	/// <summary>
@@ -88,7 +102,7 @@ internal static class MapModels
 	/// </summary>
 	static List<int> Worthwhile( (int Levels, int Triangles)[] parts, int first, int last )
 	{
-		const float Saves = 0.6f;
+		float saves = MostLevels < 8 ? 0.4f : 0.6f;
 		const int Few = 200;
 		int Triangles( int level ) => parts.Where( p => (p.Levels >> level & 1) != 0 ).Sum( p => p.Triangles );
 		var kept = new List<int> { first };
@@ -97,7 +111,7 @@ internal static class MapModels
 		{
 			int now = Triangles( level );
 			// An empty level hides the piece for a stretch; nothing may stand in for that.
-			if ( now > 0 && before > 0 && (before < Few || now > before * Saves) ) continue;
+			if ( now > 0 && before > 0 && (before < Few || now > before * saves || kept.Count >= MostLevels) ) continue;
 			kept.Add( level );
 			before = now;
 		}
@@ -120,6 +134,7 @@ internal static class MapModels
 		if ( _frame != Time.Now ) (_frame, _spent) = (Time.Now, 0);
 		var clock = System.Diagnostics.Stopwatch.StartNew();
 		var material = mount.Material( hash, blended, paint );
+		material?.Set( "NoTangents", 1f );
 		_spent += clock.Elapsed.TotalMilliseconds;
 		if ( rough && material is not null ) mount.RoughMaterials.Enqueue( (hash, blended, paint, material) );
 		return material;
@@ -145,11 +160,11 @@ internal static class MapModels
 		: new Vector2( BitConverter.ToInt16( uvs.Data, i * 4 ), BitConverter.ToInt16( uvs.Data, i * 4 + 2 ) ) / 32767f * mesh.UvScale + mesh.UvOffset;
 
 	/// <summary>16 bytes: a position, then a rotation whose X axis is the normal and Y axis the tangent.</summary>
-	static GearVertex Vertex( StaticMesh mesh, byte[] vertices, (byte[] Data, int Length) uvs, int i, float lift )
+	static MapVertex Vertex( StaticMesh mesh, byte[] vertices, (byte[] Data, int Length) uvs, int i, float lift )
 	{
 		float S( int c ) => BitConverter.ToInt16( vertices, i * 16 + c * 2 ) / 32767f;
 		var frame = new Rotation( S( 4 ), S( 5 ), S( 6 ), S( 7 ) ).Normal;
-		return new GearVertex( (new Vector3( S( 0 ), S( 1 ), S( 2 ) ) * mesh.Scale + mesh.Offset) * Metre + frame * Vector3.Forward * lift, frame * Vector3.Forward, new Vector4( frame * Vector3.Left, 1 ), TexCoord( mesh, uvs, i ) );
+		return new MapVertex( (new Vector3( S( 0 ), S( 1 ), S( 2 ) ) * mesh.Scale + mesh.Offset) * Metre + frame * Vector3.Forward * lift, frame * Vector3.Forward, TexCoord( mesh, uvs, i ) );
 	}
 
 	/// <summary>The blend maps of every tile of ground in one texture, and where in it each is.</summary>
@@ -191,26 +206,29 @@ internal static class MapModels
 	}
 
 	/// <summary>One tile of ground.</summary>
-	public static async Task<ModelBuilder> Ground( MarathonMount mount, uint tag, BlendMaps blends )
+	/// <param name="level">Level of detail, 0 the finest; the last there is if it has fewer.</param>
+	public static async Task<ModelBuilder> Ground( MarathonMount mount, uint tag, BlendMaps blends, int level )
 	{
 		var tile = TerrainTile.Read( mount.ReadTag( tag ) );
 		var (vertices, normals, indices) = (mount.ReadTagData( tile.Vertices ), mount.ReadTagData( tile.Normals ), mount.ReadTagData( tile.Indices ));
 		if ( vertices is null || normals is null || indices is null ) return null;
 		bool wide = BufferHeader.Is32Bit( mount.ReadTag( tile.Indices ) );
 
-		GearVertex Vertex( int i, int group )
+		MapVertex Vertex( int i, int group )
 		{
 			float S( int c ) => BitConverter.ToInt16( normals, i * 12 + c * 2 ) / 32767f;
 			float H( int c ) => (float)BitConverter.ToHalf( normals, i * 12 + 8 + c * 2 );
 			var normal = new Vector3( S( 0 ), S( 1 ), S( 2 ) ).Normal;
 			var (map, uv) = group < tile.Groups.Count ? tile.Groups[group] : default;
-			return new GearVertex( tile.Position( vertices, i ) * Metre, normal, new Vector4( Vector3.Cross( Vector3.Left, normal ).Normal, 1 ),
+			return new MapVertex( tile.Position( vertices, i ) * Metre, normal,
 				blends.Place( map, new Vector2( H( 0 ) * uv.x + uv.z, H( 1 ) * uv.y + uv.w ) ) );
 		}
 
 		var builder = Model.Builder.WithName( $"marathon_ground_{tag:x8}" );
 		bool any = false;
-		foreach ( var part in tile.Parts.Where( p => p.Level == 0 ).GroupBy( p => (p.Material, p.Group) ) )
+		// A group without this level keeps its last.
+		int LevelOf( TerrainTile.Part p ) => Math.Min( level, tile.Parts.Where( x => x.Group == p.Group ).Max( x => x.Level ) );
+		foreach ( var part in tile.Parts.Where( p => p.Level == LevelOf( p ) ).GroupBy( p => (p.Material, p.Group) ) )
 		{
 			var triangles = part.SelectMany( p => GearModelLoader.Triangles( indices, wide, new GearModel.Part( p.Material, 5, p.First, p.Count, 1, 0, 0 ) ) ).ToList();
 			Task<Material> making;
@@ -240,13 +258,13 @@ internal static class MapModels
 	/// <summary>Lists of triangles to use again.</summary>
 	static readonly System.Collections.Concurrent.ConcurrentBag<List<int>> _lists = new();
 
-	/// <summary>What <see cref="Make(Material, List{int}, int, Func{int, GearVertex})"/> works in, kept by each thread for the next mesh.</summary>
+	/// <summary>What <see cref="Make(Material, List{int}, int, Func{int, MapVertex})"/> works in, kept by each thread for the next mesh.</summary>
 	[ThreadStatic] static Dictionary<int, int> _numbers;
-	[ThreadStatic] static List<GearVertex> _vertices;
+	[ThreadStatic] static List<MapVertex> _vertices;
 	[ThreadStatic] static List<int> _indices;
 
 	/// <summary>A mesh of just the vertices its triangles use.</summary>
-	static Mesh Make( Material material, List<int> triangles, int count, Func<int, GearVertex> read )
+	static Mesh Make( Material material, List<int> triangles, int count, Func<int, MapVertex> read )
 	{
 		var remap = _numbers ??= new();
 		var vertices = _vertices ??= new();
@@ -273,4 +291,17 @@ internal static class MapModels
 		mesh.Bounds = bounds;
 		return mesh;
 	}
+}
+
+/// <summary>A point of a map's meshes. Without tangents, which marathon.shader works out itself: the engine keeps every mesh in memory twice.</summary>
+public struct MapVertex( Vector3 position, Vector3 normal, Vector2 texcoord )
+{
+	[VertexLayout.Position]
+	public Vector3 Position = position;
+
+	[VertexLayout.Normal]
+	public Vector3 Normal = normal;
+
+	[VertexLayout.TexCoord]
+	public Vector2 TexCoord = texcoord;
 }

@@ -22,8 +22,13 @@ public interface IBlockDecompressor
 /// A block's array is used again once it has left the cache and nobody reads it any more: a map decodes tens of thousands
 /// of them, and arrays this large are only cleaned up by the garbage collector's rare full collections.
 /// </summary>
-public sealed class BlockCache( int capacity = 384 )
+public sealed class BlockCache
 {
+	/// <summary>Blocks kept while something large is being read, and otherwise: each is a quarter of a megabyte.</summary>
+	public const int Busy = 384, Idle = 96;
+
+	int _capacity = Busy;
+
 	/// <summary>A decoded block. Its array may be longer than the data. Only to be read between taking and releasing it.</summary>
 	public sealed class Block
 	{
@@ -34,7 +39,7 @@ public sealed class BlockCache( int capacity = 384 )
 	}
 
 	/// <summary>Blocks that are in nobody's use, kept for later.</summary>
-	const int Spare = 64;
+	int Spare => _capacity / 6;
 
 	readonly Dictionary<(ushort Package, int Block), Block> _blocks = new();
 	readonly Queue<(ushort, int)> _order = new();
@@ -71,9 +76,28 @@ public sealed class BlockCache( int capacity = 384 )
 			if ( !_blocks.TryAdd( key, block ) ) return;
 			block.Kept = true;
 			_order.Enqueue( key );
-			if ( _order.Count <= capacity || !_blocks.Remove( _order.Dequeue(), out var old ) ) return;
-			old.Kept = false;
-			Reuse( old );
+			Shrink();
+		}
+	}
+
+	void Shrink()
+	{
+		while ( _order.Count > _capacity )
+			if ( _blocks.Remove( _order.Dequeue(), out var old ) )
+			{
+				old.Kept = false;
+				Reuse( old );
+			}
+	}
+
+	/// <summary>Keeps this many blocks from now on.</summary>
+	public void Keep( int most )
+	{
+		lock ( _blocks )
+		{
+			_capacity = most;
+			Shrink();
+			while ( _free.Count > Spare ) _free.Pop();
 		}
 	}
 

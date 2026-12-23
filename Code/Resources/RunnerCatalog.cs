@@ -225,7 +225,9 @@ internal static class RunnerCatalog
 	static Dictionary<uint, Skin> _byBody;
 	internal static Skin Of( uint body ) => (_byBody ??= All.ToDictionary( x => x.Body )).GetValueOrDefault( body );
 
+	internal static string Title( Skin skin ) => skin.Name == "Default" ? skin.Shell : $"{skin.Shell} {skin.Name}";
+
 	/// <summary>Every skin as something to spawn. The health is a runner's 100; the shield is ours.</summary>
-	internal static IEnumerable<EnemyKind> Kinds() => All.Select( x => new EnemyKind( $"runner_{x.Body:x8}", x.Name == "Default" ? $"{x.Shell}" : $"{x.Shell} {x.Name}", Group,
+	internal static IEnumerable<EnemyKind> Kinds() => All.Select( x => new EnemyKind( $"runner_{x.Body:x8}", Title( x ), Group,
 		EnemyRole.Runner, x.Body, x.Skeleton, Rigs[x.Skeleton], 0, 0, 100, x.Shell == "Destroyer" ? 80 : 50, Clips, Weapon( x.Shell ), Shell: x.Shell, Pieces: x.Pieces ) );
 }
