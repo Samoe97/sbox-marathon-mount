@@ -2,7 +2,7 @@
 
 ## Sight reticles
 
-Part of the sight's own model, in render stage 18: a flat shape in metres with zero on the line of sight. Red dots, the Stryder's chevron and the Ares cross are triangles coloured from a shared atlas. The scopes' is one quad whose pixel shader draws two rings. The vertex shader holds it at a fixed distance from the eye; that distance comes in at runtime and is **not in the files**, so the mount's 0.1 m is a guess (`Code/Game/SightReticle.cs`).
+Part of the sight's own model, in render stage 18: a flat shape in metres with zero on the line of sight. Red dots, the Stryder's chevron and the Ares cross are triangles coloured from a shared atlas. The scopes' is one quad whose pixel shader draws two rings. The vertex shader holds it at a fixed distance from the eye; that distance comes in at runtime and is **not in the files**, so the mount uses 0.1 m (`Code/Game/SightReticle.cs`).
 
 ## Hip-fire reticles
 

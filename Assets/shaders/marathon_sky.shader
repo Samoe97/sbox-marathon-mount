@@ -1,6 +1,6 @@
 // The sky over a map: overcast lit by the sun behind it, with the game's planets faint in it. The cloud noise, the
 // planets' surfaces and where they stand are the game's; its colours are filled in by the running game, so those are
-// ours, measured in Bungie's own pictures. See docs/maps.md and Code/Game/MapSky.cs.
+// the mount's. See docs/maps.md and Code/Game/MapSky.cs.
 // HEADER: DevShader = true;
 // HEADER: Description = "Marathon sky";
 // HEADER: Version = 1;
@@ -74,7 +74,7 @@ float3 Planet( float3 behind, float3 ray, float3 sun, float4 place, float4 tint,
 	float along = dot( ray, place.xyz ), off = 1.0 - along * along, radius2 = place.w * place.w;
 	if ( place.w <= 0.0 || along <= 0.0 || off >= radius2 ) return behind;
 	float3 n = ( ray * ( along - sqrt( radius2 - off ) ) - place.xyz ) / place.w;
-	// Its poles lean, as those in the game's pictures do.
+	// Its poles lean.
 	float3 pole = normalize( float3( 0.35, 0.2, 0.9 ) ), side = normalize( cross( pole, float3( 0, 1, 0 ) ) ), front = cross( side, pole );
 	float2 uv = float2( atan2( dot( n, side ), dot( n, front ) ) / 6.2831853 + 0.5, acos( clamp( dot( n, pole ), -1.0, 1.0 ) ) / 3.14159265 );
 	float3 color = surface.SampleLevel( g_sBilinearWrap, uv, 0 ).rgb * tint.rgb * ( 0.45 + 0.75 * saturate( dot( n, sun ) * 0.5 + 0.5 ) );

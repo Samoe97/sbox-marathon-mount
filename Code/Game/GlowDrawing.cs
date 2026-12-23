@@ -132,7 +132,7 @@ internal sealed class GlowDrawing : SceneCustomObject
 	public void Tail( IReadOnlyList<Vector3> points, float width, Color color, float bright, float time ) =>
 		Ribbon( points, width, Look( 1, Rgb( color, bright ), 1, Trail, CoreWarp, new Vector4( 1, -time * 2, 1, -time ), 0.1f, true ) );
 
-	/// <summary>A core with two strands winding round it, as the game's beam has. How fast they run is our choice.</summary>
+	/// <summary>A core with two strands winding round it, as the game's beam has. How fast they run is the mount's choice.</summary>
 	public void Beam( Vector3 from, Vector3 to, float time )
 	{
 		float metres = from.Distance( to ) / Metre;

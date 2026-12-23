@@ -3,7 +3,7 @@ namespace Marathon;
 /// <summary>
 /// The runner shells and their skins. The game has a model for every skin and builds the rest of the body from pieces the
 /// skin's own record names: a head, hair or headgear, a shirt tied round the waist. Which shell a body belongs to follows
-/// from the skeleton it is skinned to; the skins' names aren't in the files that were read and were matched by eye to
+/// from the skeleton it is skinned to; the skins' names aren't in the files that are read and follow
 /// marathondb.gg/runner-skins. See docs/enemies.md.
 /// </summary>
 internal static class RunnerCatalog
@@ -49,7 +49,7 @@ internal static class RunnerCatalog
 		Deaths = [0x80A7615B, 0x80A76162, 0x80A76384, 0x80A76487, 0x80A76506, 0x80A76562, 0x80A760EE],
 	};
 
-	/// <summary>What each shell carries. Ours: nothing found ties a gun to a shell.</summary>
+	/// <summary>What each shell carries. The mount's own: nothing found ties a gun to a shell.</summary>
 	static string Weapon( string shell ) => shell switch
 	{
 		"Assassin" => "BRRT SMG",
@@ -241,7 +241,7 @@ internal static class RunnerCatalog
 
 	internal static string Title( Skin skin ) => skin.Name == "Default" ? skin.Shell : $"{skin.Shell} {skin.Name}";
 
-	/// <summary>Every skin as something to spawn. The health is a runner's 100; the shield is ours.</summary>
+	/// <summary>Every skin as something to spawn. The health is a runner's 100; the shield is the mount's.</summary>
 	internal static IEnumerable<EnemyKind> Kinds() => All.Select( x => new EnemyKind( $"runner_{x.Body:x8}", Title( x ), Group,
 		EnemyRole.Runner, x.Body, x.Skeleton, Rigs[x.Skeleton], 0, 0, 100, x.Shell == "Destroyer" ? 80 : 50, Clips, Weapon( x.Shell ), Shell: x.Shell, Pieces: x.Pieces ) );
 }

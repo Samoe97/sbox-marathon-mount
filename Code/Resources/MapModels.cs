@@ -52,7 +52,7 @@ internal static class MapModels
 	public static float Coarse, Far;
 	public static int MostLevels = 8;
 
-	/// <summary>A finest level that ends nearer than this, in metres, isn't made at all. Ours; about half of them end at 1 m.</summary>
+	/// <summary>A finest level that ends nearer than this, in metres, isn't made at all. The mount's own limit; about half of them end at 1 m.</summary>
 	const float LeastDetail = 2;
 
 	static async Task<(ModelBuilder Builder, float Detail)?> Scenery( MarathonMount mount, uint tag, StaticMesh mesh, bool fine, Func<uint, (byte[] Data, int Length)> Buffer )

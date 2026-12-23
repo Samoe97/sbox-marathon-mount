@@ -30,7 +30,7 @@ internal sealed record GunTuning
 	/// <summary>Seconds for each level after the first.</summary>
 	public float LevelTime { get; init; }
 	public int Levels { get; init; } = 1;
-	/// <summary>Damage added at full charge, or by each level after the first. Our own figure: not found in the game or published.</summary>
+	/// <summary>Damage added at full charge, or by each level after the first. The mount's own figure: not found in the game or published.</summary>
 	public float ChargeDamage { get; init; }
 	/// <summary>Spread at the highest level, against the lowest.</summary>
 	public float ChargeSpread { get; init; } = 1;

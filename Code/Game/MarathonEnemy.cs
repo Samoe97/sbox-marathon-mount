@@ -5,7 +5,7 @@ namespace Marathon.Game;
 /// <summary>
 /// A Marathon enemy. The host decides what it does; <see cref="EnemyAnimator"/> shows it everywhere.
 /// The bodies, clips, health and turning speeds are the game's. How each kind behaves follows the
-/// game's own codex and players' descriptions; the timings are ours. See docs/enemies.md.
+/// game's own codex and players' descriptions; the timings are the mount's. See docs/enemies.md.
 /// </summary>
 [Title( "Marathon Enemy" ), Category( "Marathon" )]
 public sealed class MarathonEnemy : BaseNpc
@@ -202,7 +202,7 @@ public sealed class MarathonEnemy : BaseNpc
 	}
 	bool turningIn;
 
-	// A tick's steps are too small to measure a pace from: these two are ours.
+	// A tick's steps are too small to measure a pace from: these two are the mount's.
 	float WalkPace => Info.Role == EnemyRole.Tick ? 50 : Body.WalkSpeed;
 	float RunPace => Info.Role == EnemyRole.Tick ? 260 : Body.RunSpeed;
 	float SprintPace => Body.SprintSpeed;

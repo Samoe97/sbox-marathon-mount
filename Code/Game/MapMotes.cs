@@ -1,8 +1,8 @@
 namespace Marathon.Game;
 
 /// <summary>
-/// Specks adrift in a map's air, round whoever is looking. The game's pictures show them; how many there are and how
-/// they drift is our choice, and the speck is the game's own soft glow.
+/// Specks adrift in a map's air, round whoever is looking. The speck is the game's own soft glow; how many there
+/// are and how they drift is the mount's choice.
 /// </summary>
 [Title( "Marathon Motes" ), Category( "Marathon" )]
 public sealed class MapMotes : Component

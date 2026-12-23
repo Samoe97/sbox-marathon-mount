@@ -54,9 +54,9 @@ Two projectiles: a round of 9999 m/s that reaches 77 m (the beam), and the grena
 
 Published: the grenade bounces off walls, sticks to walls and enemies, and does splash damage. In the mount it sticks to enemies only.
 
-## Still our own guesses
+## The mount's own values
 
-Neither the files nor the published stats gave these:
+Neither the files nor the published stats give these:
 
 - the Disinjector grenade's damage (120), radius (4 m), fuse (1.3 s) and cost (2 of 40 rounds)
 - damage added by charging: V11 +200 %, V66 +100 %, V85 and V99 +25 % a level

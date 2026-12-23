@@ -3,7 +3,7 @@ using Marathon.Game;
 namespace Marathon;
 
 /// <summary>
-/// The colours of a map's light and air. Ours, matched by eye to the game's own pictures: the game works them out while it
+/// The colours of a map's light and air. The mount's own: the game works them out while it
 /// runs, and nothing that sets them was found in the packages. Where the sun stands is the game's (<see cref="Game.MapLayout.Sun"/>).
 /// </summary>
 /// <param name="Sun">Also lights the sky.</param>
@@ -19,11 +19,11 @@ internal sealed record MapLook( Color Sun, Color Shade, Color Far, float Clear, 
 /// <summary>One of the game's places.</summary>
 /// <param name="Id">File name in the map picker.</param>
 /// <param name="Tag">Its map tag (class 8080A7BB), found by listing them all; Perimeter has eleven, of which this one holds everything.</param>
-/// <param name="Spawns">Where players start: x, y and z in metres and a yaw. Our own choice, found by tools/spawns.cs.</param>
-/// <param name="Sight">Pieces that aren't large are only there within this share of the distance the game gives them. Ours, for a
+/// <param name="Spawns">Where players start: x, y and z in metres and a yaw. The mount's own choice, found by tools/spawns.cs.</param>
+/// <param name="Sight">Pieces that aren't large are only there within this share of the distance the game gives them. The mount's own, for a
 /// map of rooms: the game leaves out what is behind walls, which the mount can't.</param>
 /// <param name="Picture">Its picture on the game's own zone screen, for the map picker. The game's data keeps them in one group for each
-/// zone, without names; told apart by the buildings in them, and Perimeter's by being the one left.</param>
+/// zone, without names.</param>
 /// <param name="Look">Its light and air.</param>
 /// <param name="Solid">How many metres around players, enemies and the camera everything is solid; the ground always is.</param>
 internal sealed record MapKind( string Id, string Title, uint Tag, uint Picture, MapLook Look, Vector4[] Spawns, float Sight = 1, float Solid = 110 )

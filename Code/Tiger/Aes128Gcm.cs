@@ -5,7 +5,7 @@ namespace Marathon.Tiger;
 
 /// <summary>
 /// AES-128 in GCM mode, decryption only and without tag verification: GCM decryption is
-/// plain CTR keyed off the nonce, so that's all we need to read package blocks. Pure managed
+/// plain CTR keyed off the nonce, so that's all it takes to read package blocks. Pure managed
 /// code (the S-box and round tables are computed at startup) so it runs inside the s&amp;box sandbox.
 /// </summary>
 public sealed class Aes128Gcm

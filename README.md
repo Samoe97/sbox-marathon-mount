@@ -48,7 +48,7 @@ The first start after installing, or after a Marathon update, takes some seconds
 
 For anything else, open an [issue](https://github.com/Samoe97/sbox-marathon-mount/issues) and attach `logs\sbox.log` from the s&box folder. Look through it first: it can hold your Windows user name.
 
-**Known gaps:** multiplayer hasn't been tested. Some gun and enemy numbers are guesses, as they aren't in the game's files. More in [docs/status.md](docs/status.md).
+**Known gaps:** multiplayer hasn't been tested. Some gun and enemy numbers are estimates, as they aren't in the game's files. More in [docs/status.md](docs/status.md).
 
 ## For developers
 

@@ -3,13 +3,13 @@ namespace Marathon.Game;
 /// <summary>One of the planets in a map's sky.</summary>
 /// <param name="Texture">The game's picture of its surface.</param>
 /// <param name="At">Where the game's sky has it, in metres, and how large its radius is.</param>
-/// <param name="Tint">Ours.</param>
-/// <param name="Shown">How much of it comes through the cloud. Ours.</param>
+/// <param name="Tint">The mount's own.</param>
+/// <param name="Shown">How much of it comes through the cloud. The mount's own.</param>
 internal sealed record SkyPlanet( uint Texture, Vector3 At, float Radius, Color Tint, float Shown );
 
 /// <summary>
 /// The sky of a map in the open, drawn by marathon_sky.shader. The game keeps its cloud noise, its planets and where they
-/// stand in the packages, but fills in the colours while it runs. Those here were matched to pictures by Bungie's artists.
+/// stand in the packages, but fills in the colours while it runs. Those here are the mount's.
 /// </summary>
 /// <param name="Zenith">Overhead.</param>
 /// <param name="Horizon">Low down.</param>

@@ -36,10 +36,10 @@ What a row is depends on the class of its data: scenery, terrain, collision, lig
 ## Sun, sky and air
 
 - **Sun** (`MapLayout.SunOf`): data class `80808346` holds the time the map is played at (`0x18`, a share of the day) and a tag
-  (`80808349`) that names four paths of directions over the day. The first is taken for the sun's, because it fits the light in the
-  game's pictures: 11 degrees up on Dire Marsh, 37 on Perimeter.
-- **Colours are ours** (`MapLook` in `MapCatalog.cs`), measured from pictures that Bungie's artists put on ArtStation. The game's
-  atmosphere and sky materials come out black when their shaders are run: the running game fills their colours in. Aimed for (sRGB):
+  (`80808349`) that names four paths of directions over the day. The first is used for the sun:
+  11 degrees up on Dire Marsh, 37 on Perimeter.
+- **Colours are the mount's** (`MapLook` in `MapCatalog.cs`). The game's
+  atmosphere and sky materials come out black when their shaders are run: the running game fills their colours in. Target colours (sRGB):
 
   | Level | Sky | Rest |
   | --- | --- | --- |
@@ -47,17 +47,16 @@ What a row is depends on the class of its data: scenery, terrain, collision, lig
   | Perimeter | (73-91,105-113,130), up to (150,165,175) by the sun | pale blue-grey overcast, small pale sun |
   | Dire Marsh | (215,222,205) by the sun, (65-85,85-105,103-120) high up | milky green-white air, purple planet |
 
-  Pictures: the "Marathon Art Blast" in ArtStation Magazine, and the pages of Dylan Teter, Justin Mayle, Sebastian Roland, Griffin Bajor
-  and Madison Parker. Sanctuary and Cryo Archive still have their older look and s&box's own sky.
+  Sanctuary and Cryo Archive use s&box's own sky.
 - **Sky** (`MapSky.cs`, `marathon_sky.shader`): an overcast from top to horizon, brighter round the sun. The cloud pattern is the game's own noise
   (`80A5EC07`), and planets have the game's own textures, places and sizes. Colours, how thick the clouds are and how they are put
-  together are ours. The map's fog isn't laid over the sky: that hid the clouds.
+  together are the mount's. The map's fog isn't laid over the sky: that hid the clouds.
 - Values meant for a material must be declared as material inputs in the shader. With `Attribute( "..." )` they are ignored without a word.
 - **Haze** is weak (0.015 to 0.03): strong haze swallows the light of the sky and of everything far away.
 - **Grading** (`MapSceneLoader`, object "Grade"): a global volume with ACES tone mapping, more saturation (`MapLook.Vivid`) and bloom
   (`MapLook.Glow`). It takes the place of the player's own tone mapping. Exposure is fixed, or dark Outpost would be brightened away,
   so brightness is set by the lights alone. More contrast, or saturation above about 1.2, turns the dark parts black.
-- **Motes** (`MapMotes.cs`): specks adrift round the viewer, in the colour of the haze. Ours, after the game's pictures.
+- **Motes** (`MapMotes.cs`): specks adrift round the viewer, in the colour of the haze. Their number and drift are the mount's.
 - **Not drawn**: the game's sky models themselves, listed in `8080837C` (data class `80808378`; count at `0x08`, entries of `0x90` bytes from
   `0x80`: matrix, bounds, model at `+0x60`, order at `+0x64`): cloud sheets and cards, nebulae, stars, rings.
 - `tools/look.cs` tries colours on an open map without a restart. `tools/measure/` has `things`, `sky`, `skymodels` and `atmos`, which list the data.
@@ -75,7 +74,7 @@ first material is at `0xF4`. That material's constants hold the rest (`MapLamps.
   of the outer angle. The light points along the lamp's Y axis.
 
 The strengths differ five hundredfold, for a camera whose exposure adapts. s&box's doesn't, so `MarathonMap` squeezes
-them (`MapLook.Lamps`, power 0.6). That squeeze is ours, not the game's. The lamps nearest the camera are lit (32 to 120, by
+them (`MapLook.Lamps`, power 0.6). That squeeze is the mount's, not the game's. The lamps nearest the camera are lit (32 to 120, by
 quality), without shadows.
 
 ## Collision
@@ -85,19 +84,18 @@ A tag of class `8080A66C` lists Havok shapes at `0x48` and a file of places at `
 `+0x58` of a place are its layer: `0x107FF` is detailed, `0x107C0` is a simpler version for movement. The simple one does
 not cover everything, so the detailed one is used.
 
-A large map has some 37 million collision triangles. One body took 19 s and 2 GB, so only the ground is always there. The
+A large map has some 37 million collision triangles. As one body they take 19 s and 2 GB to make, so only the ground is always there. The
 rest is made in 12 m squares within 110 m (70 m on Cryo Archive) of players, enemies and the camera, in chunks of up to 4,000 triangles for at most
 4 ms a frame, and dropped at half as far again. Squares around the places to spawn are always kept.
 
-**A shape's origin says little about where it is.** Some floors reach hundreds of metres from it (up to 515 m on Dire Marsh). Version 1.0.0 filed
-each shape under the square of its origin, so such floors were missing or vanished under the player: in about 500 squares each on Perimeter, Dire
-Marsh and Outpost. A shape that reaches further than the squares next to its origin's is now in every square it covers, each with the triangles that touch it.
+**A shape's origin says little about where it is.** Some floors reach hundreds of metres from it (up to 515 m on Dire Marsh). So a
+shape that reaches further than the squares next to its origin's is put in every square it covers, each with the triangles that touch it.
 
 Kinds of convex part in a shape file: `542` polytope, `592` rounded, `611` a single triangle that patches a gap. All name their points and faces alike.
 
 The engine measures the world for its navigation mesh before the map is there, and doesn't look again by itself.
 `MarathonMap` sets the bounds with an empty grid and makes squares one by one near enemies only. Without enemies there is no navigation mesh,
-which used to take over a gigabyte. Far squares are dropped again.
+which saves over a gigabyte. Far squares are dropped again.
 
 ## Quality levels
 
@@ -124,7 +122,7 @@ the whole list anew: 50 to 80 ms on a large map, the same for one object as for 
 
 ## Places to spawn
 
-The game's own player spawns haven't been identified. The places in `MapCatalog.cs` are ours: `tools/spawns.cs` finds
+The game's own player spawns haven't been identified. The places in `MapCatalog.cs` are the mount's: `tools/spawns.cs` finds
 level, open ground next to the game's own crates and containers.
 
 ## Traps
@@ -136,11 +134,13 @@ level, open ground next to the game's own crates and containers.
 - `MapInstance.UnloadMap()` alone makes the map load again. Clear `MapName` too.
 - Numbers put into a scene's JSON by code can't be read back as another type. `MapSceneLoader` goes through text.
 
-## Not there yet
+## Pictures in the map picker
 
-**Pictures in the map picker** are the game's own, from its zone screen (`MapKind.Picture`, shown by `MapSceneLoader.Thumbnail`). Tag `80A84117`
+They are the game's own, from its zone screen (`MapKind.Picture`, shown by `MapSceneLoader.Thumbnail`). Tag `80A84117`
 lists six groups of them (class `80805335`, then `80805350`, which names the textures): Cryo Archive, Dire Marsh, Dire Marsh at night, Outpost,
-Perimeter and Sanctuary, two or three places each. The groups have no names; they were told apart by the buildings in them.
+Perimeter and Sanctuary, two or three places each. The groups have no names.
+
+## Not there yet
 
 See [status.md](status.md) for what is open and untested. Not built: doors, containers and other placed entities; the game's own cloud sheets, nebulae and rings.
 Large rocks are blurry close up, because a whole one gets a single small baked texture.

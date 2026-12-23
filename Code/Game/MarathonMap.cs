@@ -338,9 +338,9 @@ public sealed class MarathonMap : Component
 		}
 	}
 
-	/// <summary>Pieces with a smaller radius than this cast no shadow. Ours, for speed.</summary>
+	/// <summary>Pieces with a smaller radius than this cast no shadow. The mount's own limit, for speed.</summary>
 	const float Shadowed = 0.8f * Metre;
-	/// <summary>Shadows are cast up to this far and this many times the piece's radius. Ours: the renderer keeps buffers for every copy that casts one, which took 1.6 GB of video memory on Cryo Archive.</summary>
+	/// <summary>Shadows are cast up to this far and this many times the piece's radius. The mount's own limit: the renderer keeps buffers for every copy that casts one, which took 1.6 GB of video memory on Cryo Archive.</summary>
 	const float ShadowReach = 40 * Metre, ShadowSizes = 15;
 
 	static SceneObject Prepare( SceneObject made, bool shadow )

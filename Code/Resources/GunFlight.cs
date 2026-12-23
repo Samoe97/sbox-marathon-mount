@@ -45,11 +45,11 @@ internal static class Disinjector
 	/// </summary>
 	public const float GrenadeSpeed = 34, GrenadeGravity = 0.85f, BeamRange = 77, GrenadeDelay = 1;
 
-	/// <summary>Our own figures: neither the files nor anything published gave them. The cost is in rounds of the 40.</summary>
+	/// <summary>The mount's own figures: neither the files nor anything published gives them. The cost is in rounds of the 40.</summary>
 	public const float GrenadeDamage = 120, GrenadeRadius = 4, GrenadeFuse = 1.3f;
 	public const int GrenadeCost = 2;
 
-	/// <summary>Sounds from the beam's, the grenade's and the burst's own records. What each is for is our reading.</summary>
+	/// <summary>Sounds from the beam's, the grenade's and the burst's own records. What each is for is the mount's reading.</summary>
 	public const uint BeamStart = 0x80A6B8E5, BeamLoop = 0x80A6B8D5, BeamEnd = 0x80A6B937, Launch = 0x80A6B881, Bounce = 0x80A6BA0E, Burst = 0x80A6BCDC;
 
 	public static readonly GunFlight Grenade = new( GrenadeSpeed, GrenadeGravity, 3000, GunFlight.Gel );

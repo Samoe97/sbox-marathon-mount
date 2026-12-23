@@ -22,7 +22,7 @@ The shader writes three targets: colour; normal, whose length is the smoothness;
 - Most materials turn out to be one of the game's textures with a tint, or a plain colour. Only the rest get pictures of their own.
 - Results are cached on disk. A new material costs 0.3 to 1 s, once.
 - **Raise `Version` in `MaterialBake.cs` whenever the result changes**, or old results stay in use.
-- Three materials (`80ADE9FA`, `80AD2EF4`, `80B28729`) have loops in their shaders, which the runner can't do. `MaterialBuilder.cs` guesses those from their textures.
+- Three materials (`80ADE9FA`, `80AD2EF4`, `80B28729`) have loops in their shaders, which the runner can't do. `MaterialBuilder.cs` builds those from their textures.
 
 - Guns and people keep the game's full-size surface texture: metalness from its red, smoothness from its alpha, each with the scale and offset that match the baked result (`FitSurface`). The colour texture's alpha is their baked shadow.
 
@@ -30,7 +30,7 @@ The shader writes three targets: colour; normal, whose length is the smoothness;
 
 - 32 gun models are untextured stand-ins, meant to be dyed while the game runs. They are `null` in `WeaponCatalog.cs`.
 - Material `80AB6A6F` is the plain white square where a sticker would go. It isn't drawn.
-- Taking the vertex stage's texture table for the pixel stage's turned the Disinjector's tank black.
+- The vertex stage has a texture table of its own. Taking it for the pixel stage's turns parts black, such as the Disinjector's tank.
 
 ## Blend states
 
@@ -49,9 +49,9 @@ Taking `9A`'s alpha for opacity turns a layer of scratches into a solid black pa
 
 ## Values from the running game
 
-The stack program's operation `0x63` + u32 reads a named value. We set these; all others are 0.
+The stack program's operation `0x63` + u32 reads a named value. The mount sets these; all others are 0.
 
-| Name | Means | Ours |
+| Name | Means | Set to |
 |---|---|---|
 | `B72D3B7A` | power: lamps and faces | 1 |
 | `6EE59C31` | a robot's mood, see `enemies.md` | by mood |

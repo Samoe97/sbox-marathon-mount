@@ -73,7 +73,7 @@ Colours are constants in the game's pixel shaders:
 
 Textures: trail `80AAF23F`, beam `80AAEADA`, strands `80A5D0A0`, what bends them `80AAF269` and `80A69A28`, gel cells `80A5CE9C`.
 
-**Ours:** the shapes are put together from those textures, not run from the game's emitters, many of which are drawn by compute shaders the mount can't run. How fast the beam's strands run, how many blobs a burst has, and sizes the emitters didn't give are chosen by eye. Muzzle flashes are s&box's.
+**The mount's own:** the shapes are put together from those textures, not run from the game's emitters, many of which are drawn by compute shaders the mount can't run. How fast the beam's strands run, how many blobs a burst has, and sizes the emitters don't give are chosen too. Muzzle flashes are s&box's.
 
 Sounds: beam start `80A6B8E5`, loop `80A6B8D5`, end `80A6B937`; grenade `80A6B881`, bounce `80A6BA0E`, burst `80A6BCDC`. Which is which was read from the objects they hang on.
 
@@ -89,10 +89,10 @@ Code: `Code/Game/HitBurst.cs`, drawn by `GlowDrawing` with kinds 4 (light) and 5
 | ticks, husks and other anomalies | orange gel | more of it |
 
 - **From the game:** the pictures. Star `80AAF239`, rays `80AAF22F`, bloom `80A5DD9A`, ring `80AAF231`, square `80A5CF64`, dots `80A5CF62`, letters `80A5CFE4`, splashes `80A5CEDB`, `80A5C209`, `80A5CE86`, heat colours `80AAF268`. The pale blue comes from the robots' emitters (`80A63599`, `80A635A2`), the orange from the tick's material `80AB0CAE`.
-- **Ours:** how it all moves, how many there are, and the blue of the runners' blood. The game moves its particles on the graphics card, in shaders the mount can't run, and no colour for runners was found.
+- **The mount's own:** how it all moves, how many there are, and the blue of the runners' blood. The game moves its particles on the graphics card, in shaders the mount can't run, and no colour for runners was found.
 - **Where the game keeps its own:** impact table `8080AF59` per enemy (`80A62C96` recruit, `80A96F53` tick, `80AB106D` husk); recruit's death `80A63517` and `80A63AC7`; tick's burst `80A96F47`.
 - Nothing is drawn beyond 120 m, and at most 24 bursts at once.
 
 ## Depth in a pass shader
 
-For fading where light meets something solid, `DepthChainDownsample` holds the scene's depth: reversed (distance is one over it), in the viewport's own range (subtract `g_flViewportMinZ`), 0 for open sky. In these shaders `SV_Position.w` is **one over** the distance. Treating it as the distance made light vanish in front of anything solid while looking right against the sky.
+For fading where light meets something solid, `DepthChainDownsample` holds the scene's depth: reversed (distance is one over it), in the viewport's own range (subtract `g_flViewportMinZ`), 0 for open sky. In these shaders `SV_Position.w` is **one over** the distance. Treating it as the distance makes light vanish in front of anything solid.

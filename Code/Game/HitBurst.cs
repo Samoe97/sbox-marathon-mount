@@ -15,7 +15,7 @@ public enum HitKind
 
 /// <summary>
 /// A hit or a death: flashes, sparks, splatter and squares of light, put together from the game's own effect
-/// textures. The game moves these with programs that run on the graphics card, so how they move is our choice
+/// textures. The game moves these with programs that run on the graphics card, so how they move is the mount's choice
 /// (docs/effects.md).
 /// </summary>
 [Title( "Marathon Hit Burst" ), Category( "Marathon" )]

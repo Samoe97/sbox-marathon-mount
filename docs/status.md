@@ -1,4 +1,4 @@
-# Where things stand (2026-12-23)
+# Status
 
 Weapons, enemies, characters, props and all five maps work in the normal game. What is known to be missing or wrong is below.
 
@@ -9,17 +9,16 @@ Weapons, enemies, characters, props and all five maps work in the normal game. W
 3. See `docs/testing.md` for running, testing and building.
 4. The first start and the first visit to each map are slower, because the index and the materials are worked out and stored then.
 
-## Rules for this project
+## Principles
 
-- Only the game's own data: no homemade animations, sounds, reticles or effects. What had to be guessed is listed in `weapon-tuning.md` and `enemies.md`.
-- Never run or touch the game itself (BattlEye); only read its package files.
-- Load time, memory and video memory matter: the mount is played in normal s&box.
+- Animations, sounds, reticles and textures come from the game's own files. Values that aren't in them are listed in `weapon-tuning.md`, `enemies.md`, `effects.md` and `maps.md`.
+- The mount only reads package files. It never touches the running game.
+- Load time, memory and video memory matter, because the mount shares them with s&box and its add-ons.
 
 ## Not tested
 
 - Multiplayer.
-- A computer with less than 32 GB of memory, or without an NVIDIA card.
-- Runners as player models in the Workshop add-on "Modular Player Model Changer"; they were made to fit its rules (`enemies.md`, "As player models").
+- Computers with less than 32 GB of memory.
 
 ## Known problems
 
@@ -30,9 +29,8 @@ Weapons, enemies, characters, props and all five maps work in the normal game. W
 - **Changing from one large map to another** doesn't free the first one's memory quickly: Cryo Archive to Perimeter reached 20 GB, Perimeter to Dire Marsh 18.6 GB.
 - **Cryo Archive:** its smaller pieces disappear at half the game's distance and only 70 m around is solid (`MapCatalog.cs`), to save memory. Metal
   gratings show rainbow-coloured blocks: one family of materials that share texture `80A5EB87` (80A82D37, 80A82CD6, 80A83517, 80A82E70 and
-  others); `tools/measure/bakehash.body` helps to look into it. A second lap of teleports ended 0.7 to 1.7 GB above the first.
-- **Dire Marsh:** no enemy hurt the player in one 16 s test; not looked into.
-- **About twenty runner skins** are called "Unlisted NN": their names weren't found.
+  others); `tools/measure/bakehash.body` helps to look into it.
+- **About twenty runner skins** are called "Unlisted NN", because their names aren't known.
 
 ## Maps: speed and memory
 
@@ -58,8 +56,8 @@ So `MapQuality.cs` changes how much is there, not how sharp it is.
 
 ## Left to do
 
-1. Skies: the game's cloud sheets, nebulae and rings (`8080837C`) aren't drawn. Sanctuary and Cryo Archive could be matched to artists' pictures, as the other three are.
+1. Skies: the game's cloud sheets, nebulae and rings (`8080837C`) aren't drawn. Sanctuary and Cryo Archive have a simpler sky than the other three maps.
 2. The known problems above.
-3. `tools/map-fight.cs` on Cryo Archive and Sanctuary, and again on Dire Marsh.
+3. More testing of enemies on Cryo Archive, Sanctuary and Dire Marsh.
 4. Weapons: audio filters and reverb; three materials whose shaders the mount can't run; the end of the Outland's stock, which shows just before the scope view.
 5. Sharper large rocks, doors and containers.

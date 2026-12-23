@@ -2,7 +2,7 @@ namespace Marathon;
 
 /// <summary>
 /// Which installed gear model is which named weapon, and each weapon's gameplay numbers.
-/// Matched by eye against the community database (tauceti.gg/db/weapons); stats are its
+/// Names follow the community database (tauceti.gg/db/weapons); stats are its
 /// published per-weapon figures. Each weapon's first model is the look the
 /// database shows; the others are its skins.
 /// A null entry isn't offered as a weapon: a loose part (barrel, scope), or the simple stand-in the

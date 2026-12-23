@@ -29,7 +29,7 @@ bash tools/editor.sh
 | `run.sh npcs-shot.cs` | photographs that row; `out/npcs-shot.txt`: name, speed, direction, aim pitch (or x), aim yaw, view yaw |
 | `npcs-clips.sh kind out.png tag...` | an enemy playing given clips |
 | `run.sh fight.cs` | a fight on a flat arena; `out/fight.txt`: seconds, damage per hit to the enemies (0 for none), kinds |
-| `run.sh ceiling.cs` | an older check of a turret under a ceiling (run `fight.cs` first); from before turrets stayed where they are put |
+| `run.sh ceiling.cs` | a turret under a ceiling (run `fight.cs` first) |
 | `run.sh turret-shot.cs` | a turret on the floor and one under a ceiling, from the side and above; `out/turret.png` |
 | `run.sh runners-shot.cs` | one shell's skins side by side with their names; `out/shell.txt`: shell and the first to show; `out/runners.png` |
 | `bursts.sh` | film strips of every hit and death effect; `out/bursts.png` |

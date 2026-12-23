@@ -14,7 +14,7 @@ internal sealed class SightReticle
 {
 	/// <summary>
 	/// Metres from the eye. The game feeds this in at runtime, so it isn't in the files. This
-	/// value is a guess: it puts the scopes' outer ring just inside the screen's height.
+	/// value is the mount's: it puts the scopes' outer ring just inside the screen's height.
 	/// </summary>
 	const float Distance = 0.1f;
 

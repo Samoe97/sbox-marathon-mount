@@ -27,7 +27,7 @@ A search of all 830,000 structured tags for a 32-bit value takes about 10 s in t
 
 Raise `MountIndex.Version` whenever the stored data changes.
 
-**Measured on the development PC:** start-up went from about 11 s to 0.1 s. 40 weapon models load in about 0.6 s and 120 props in about 2.8 s.
+**Measured:** start-up takes about 0.1 s with a stored index. 40 weapon models load in about 0.6 s and 120 props in about 2.8 s.
 
 ## The spawn menu
 
@@ -36,7 +36,7 @@ Raise `MountIndex.Version` whenever the stored data changes.
   skins are numbered with two digits.
 - The Spawnlists tab does have headings. `SpawnLists.cs` adds "Marathon Weapons" (a heading per weapon) and "Marathon NPCs" (one per kind) as
   the sandbox's own `SpawnlistResource`, made by name through the type library.
-- The names from before (`weapons/{slot}/{model}`, `enemies/{id}`) still lead to the same prefabs, untagged and so unlisted, for saved games and the scripts here.
+- Older names (`weapons/{slot}/{model}`, `enemies/{id}`) still lead to the same prefabs, untagged and so unlisted, for saved games and the scripts here.
 
 `tools/menu.cs` checks the order and the lists; `tools/menu-open.cs` opens the real menu on a page.
 
@@ -52,13 +52,13 @@ Raise `MountIndex.Version` whenever the stored data changes.
 
 The spawn menu loads every weapon to draw its icon. `MarathonMount.WarmUp` works out the materials of all weapons and enemies (3,337) in the
 background after the first start and stores them; that is done once for each version of the game and of the baking. Until then the list is slower.
-With them stored, all 300 load in 15 s with no frame over 0.8 s (`tools/measure/icons.body`); one freeze of 39 s was seen before.
+With them stored, all 300 load in 15 s with no frame over 0.8 s (`tools/measure/icons.body`).
 
 `WarmUp` has to be started from a worker thread. Started on the mounting thread, its tasks report back to a queue that is gone by then, which ends the game.
 
 ## Video memory
 
-Opening the spawn menu can load every listed item. The mount used to unpack two extra 1024² maps per material and keep all textures at full size, which put 13 GB on a card with a 6 GB budget. Now the shader reads the game's compressed textures directly, s&box streams them, and textures and models are held weakly. Loading 160 items adds about 200 MB.
+Opening the spawn menu can load every listed item. So the shader reads the game's compressed textures directly, s&box streams them, and textures and models are held weakly. Loading 160 items adds about 200 MB.
 
 ## Rules of s&box's sandbox
 

@@ -584,8 +584,8 @@ public sealed class MarathonMount : BaseGameMount
 	}
 
 	/// <summary>
-	/// Every gear model tag becomes "gear/{package}/{tag hash}". Grouping them into named weapons
-	/// comes later; for now the package name says roughly where a model comes from.
+	/// Every gear model tag becomes "gear/{package}/{tag hash}". The package name says
+	/// roughly where a model comes from.
 	/// </summary>
 	void RegisterGearModels( MountContext context )
 	{
