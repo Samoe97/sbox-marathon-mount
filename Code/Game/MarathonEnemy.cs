@@ -672,12 +672,23 @@ public sealed class MarathonEnemy : BaseNpc
 		{
 			EnemyProjectile.Blast( Scene, WorldPosition + Vector3.Up * 10, 4 * Metre, 60, GameObject, GameObject );
 			ShowBlast( WorldPosition + Vector3.Up * 10 );
-			Invoke( 0.05f, FinishDeath );
+			Leave( death, 0.05f );
 			return true;
 		}
 		float time = Info is { Clips.Deaths.Length: > 0 } ? Act( System.Random.Shared.FromArray( Info.Clips.Deaths ), true ) : 0;
-		Invoke( time + 12, FinishDeath );
+		Leave( death, time + 12 );
 		return true;
+	}
+
+	/// <summary>
+	/// Tells everyone of the death now and removes the body later. FinishDeath does both together, so waiting with it
+	/// would hold back the kill feed and the killer's credit for as long as the body lies there.
+	/// </summary>
+	void Leave( Component.IDamageable.DeathEvent death, float after )
+	{
+		Invoke( after, GameObject.Destroy );
+		OnDeath( death );
+		Scene.RunEvent<Component.IDamageable.IEvents>( x => x.OnDied( death ) );
 	}
 
 	protected override GameObject CreateRagdoll() => null;

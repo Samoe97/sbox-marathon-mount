@@ -58,6 +58,7 @@ Find `8080AE7F` at offset `i` (from 0x288 on); `shift = i - 0x288`.
 
 - A clip lists the rig pieces it was made for at `0x170`. **Matching these tells whose clip it is.** All robots share piece `522AAFD7` with 62 slots.
 - Clips run on the spot. Ground speed is measured from the planted foot.
+- A death is reported at once (`MarathonEnemy.Leave`) and the body removed 12 s after its clip. The engine's `FinishDeath` does both together, so it isn't used: delaying it delays the kill feed.
 - Names were recovered from name hashes. Those of deaths, flinches, staggers, and of the tick, drone and turret are unknown; they were chosen by looking at them.
 - **Aim grids** are additive: 8 rows of 45° (row 3 is ahead) by 5 pitches (-50, -20, 0, 20, 50). Shorter ones have 5 or 7 rows, centred.
 
