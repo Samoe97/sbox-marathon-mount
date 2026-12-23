@@ -1,4 +1,4 @@
-var dir = "C:/Users/samoe/Documents/Code/s&box/mounts/marathon/tools/out/"; var scene = Game.ActiveScene; var mnt = Sandbox.Mounting.Directory.Get( "marathon" ); var o = new List<string>(); System.IO.Directory.CreateDirectory( dir + "chk" );
+var dir = "@MOUNT@/tools/out/"; var scene = Game.ActiveScene; var mnt = Sandbox.Mounting.Directory.Get( "marathon" ); var o = new List<string>(); System.IO.Directory.CreateDirectory( dir + "chk" );
 var inv = scene.GetAllComponents<BaseInventoryComponent>().First(); var bmp = new Bitmap( 640, 360 ); string[] keys = new string[0]; string snap = null; scene.TimeScale = 1;
 Action feed = () => { foreach ( var k in keys ) Input.SetAction( k, true ); if ( keys.Contains( "forward" ) ) Input.AnalogMove = new Vector3( 1, 0, 0 ); if ( keys.Contains( "back" ) ) Input.AnalogMove = new Vector3( -1, 0, 0 ); };
 Action shot = () => { if ( snap is null ) return; scene.Camera.RenderToBitmap( bmp ); System.IO.File.WriteAllBytes( snap, bmp.ToPng() ); snap = null; };

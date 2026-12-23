@@ -1,5 +1,3 @@
-using System;
-
 namespace Marathon.Formats;
 
 /// <summary>

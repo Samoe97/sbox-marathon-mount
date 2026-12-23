@@ -10,3 +10,4 @@ bin/
 Code/Properties/
 tools/out/
 __pycache__/
+release/

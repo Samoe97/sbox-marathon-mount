@@ -41,7 +41,10 @@ internal sealed class GroundBake
 		TigerTexture? Info( int slot ) => slot >= 0 && slot < textures.Length ? mount.TextureInfo( textures[slot] ) : null;
 		var plan = new DxilRunner.Plan( shader, [0, 1, 2, 4, 5, 6, 8, 9] );
 		const float Blend = 500; // coordinates the world's never reach
-		var probes = Enumerable.Range( 0, Probes ).Select( i => { float V( int c ) => i == c + 1 ? 1 : i == c + 5 ? 0.5f : 0; return Solid( V( 0 ), V( 1 ), V( 2 ), V( 3 ) ); } ).Append( Solid( 0.5f, 0.5f, 0.5f, 0.5f ) ).ToArray();
+		static float Mixed( int probe, int channel ) => probe == channel + 1 ? 1 : probe == channel + 5 ? 0.5f : 0;
+		var probes = Enumerable.Range( 0, Probes )
+			.Select( i => Solid( Mixed( i, 0 ), Mixed( i, 1 ), Mixed( i, 2 ), Mixed( i, 3 ) ) )
+			.Append( Solid( 0.5f, 0.5f, 0.5f, 0.5f ) ).ToArray();
 		DxilRunner.Image flat = Solid( 0.5f, 0.5f, 1, 0.5f ), grey = Solid( 0.5f, 0.5f, 0.5f, 0.5f );
 
 		var bake = new GroundBake();

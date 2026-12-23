@@ -1,5 +1,3 @@
-using System;
-using System.Collections.Generic;
 using Vec4 = System.Numerics.Vector4;
 
 namespace Marathon.Formats;
@@ -141,13 +139,13 @@ public sealed class DxilMaterial
 				case 0x61: resource = Short( code ); i += 3; break;
 				case 0x62: i += 3; break;
 				case 0x63:
-				{
-					uint channel = BitConverter.ToUInt32( code[(i + 1)..] );
-					Channels.Add( channel );
-					stack.Push( new( _values is not null && _values.TryGetValue( channel, out float value ) ? value : channel is Power or Formed ? 1 : 0 ) );
-					i += 5;
-					break;
-				}
+					{
+						uint channel = BitConverter.ToUInt32( code[(i + 1)..] );
+						Channels.Add( channel );
+						stack.Push( new( _values is not null && _values.TryGetValue( channel, out float value ) ? value : channel is Power or Formed ? 1 : 0 ) );
+						i += 5;
+						break;
+					}
 				case 0x64 when Short( code ) == LampsOn: stack.Push( Vec4.One ); i += 3; break;
 				case 0x64 or 0x65: Channels.Add( (uint)Short( code ) ); stack.Push( default ); i += 3; break;
 				default: Unknown++; return;

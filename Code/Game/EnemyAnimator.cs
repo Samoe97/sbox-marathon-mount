@@ -53,7 +53,7 @@ public sealed class EnemyAnimator : Component
 	BoneCollection.Bone[] bones;
 	Gait walk, run, sprint;
 
-	float standing, phase, idleTime, moving, running, sprinting, aiming, fireTime = 99, air, airTime, heldFor, heldTime;
+	float standing, phase, idleTime, moving, running, sprinting, aiming, fireTime = 99, air, airTime;
 	float actionSpeed = 1, actionIn, actionOut;
 	bool actionHold;
 	Vector2 heading;
@@ -107,12 +107,9 @@ public sealed class EnemyAnimator : Component
 	{
 		if ( !Load() || clip == 0 || MarathonMount.Current?.Clip( clip ) is not { } c ) return 0;
 		held.CopyFrom( pose ); // blend out of whatever is on screen
-		heldTime = 0; heldFor = fadeIn;
 		Action = clip; ActionTime = 0; actionSpeed = speed; actionIn = fadeIn; actionOut = hold ? 0 : fadeOut; actionHold = hold;
 		return c.Duration / speed;
 	}
-
-	public void StopAction() { Action = 0; }
 
 	EnemyFall fall;
 	float fallAt = -1;
@@ -180,7 +177,9 @@ public sealed class EnemyAnimator : Component
 		if ( !Airborne )
 		{
 			var at = GameObject.Parent.WorldPosition;
-			var tr = Scene.Trace.Ray( at + Vector3.Up * 30, at + Vector3.Down * 20 ).IgnoreGameObjectHierarchy( GameObject.Parent ).WithTag( "solid" ).WithoutTags( "npc", "player", "playercontroller", "ragdoll", "trigger" ).Run();
+			var tr = Scene.Trace.Ray( at + Vector3.Up * 30, at + Vector3.Down * 20 )
+				.IgnoreGameObjectHierarchy( GameObject.Parent )
+				.WithTag( "solid" ).WithoutTags( "npc", "player", "playercontroller", "ragdoll", "trigger" ).Run();
 			if ( tr.Hit && !tr.StartedSolid ) want = tr.HitPosition.z - at.z;
 		}
 		sunk = MathX.Lerp( sunk, want, MathF.Min( 1, dt * 12 ) );

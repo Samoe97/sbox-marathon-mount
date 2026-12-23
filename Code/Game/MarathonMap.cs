@@ -144,7 +144,7 @@ public sealed class MarathonMap : Component
 		if ( token.IsCancellationRequested ) return;
 		_pieces = pieces;
 		_blends = blends;
-		_tiles = layout.Ground.Count();
+		_tiles = layout.Ground.Count;
 		Wish( spawn, 1 );
 		var tiles = new ConcurrentQueue<uint>( layout.Ground );
 		async Task Tiles()
@@ -199,7 +199,11 @@ public sealed class MarathonMap : Component
 					var box = BBox.FromPoints( places.Select( p => p.Position ) );
 					pieces[i] = new()
 					{
-						Tag = scenery[i].Key, Transforms = places, Seen = new byte[places.Length], Middle = box.Center, Wide = box.Size.Length / 2,
+						Tag = scenery[i].Key,
+						Transforms = places,
+						Seen = new byte[places.Length],
+						Middle = box.Center,
+						Wide = box.Size.Length / 2,
 						Reach = (MathF.Min( sight.Reach == 0 ? float.MaxValue : sight.Reach * (radius > Large ? 1 : share), radius * sizes ) + radius) * Metre,
 					};
 				}
@@ -540,9 +544,10 @@ public sealed class MarathonMap : Component
 				built.Remove( tile );
 			}
 			int reach = (int)MathF.Ceiling( walked / NavTile );
-			var next = near.Select( p => (X: Of( p.x ), Y: Of( p.y )) ).Distinct()
-				.SelectMany( t => Enumerable.Range( -reach, reach * 2 + 1 ).SelectMany( x => Enumerable.Range( -reach, reach * 2 + 1 ).Select( y => (X: t.X + x, Y: t.Y + y) ) ) )
-				.Distinct().Where( t => !built.Contains( t ) ).Select( t => (Tile: t, Away: Away( t )) ).Where( t => t.Away < walked ).OrderBy( t => t.Away ).Select( t => ((int X, int Y)?)t.Tile ).FirstOrDefault();
+			var next = MapSolids.Around( near.Select( p => (Of( p.x ), Of( p.y )) ), reach )
+				.Where( t => !built.Contains( t ) )
+				.Select( t => (Tile: t, Away: Away( t )) ).Where( t => t.Away < walked ).OrderBy( t => t.Away )
+				.Select( t => ((int X, int Y)?)t.Tile ).FirstOrDefault();
 			if ( next is not { } some )
 			{
 				await GameTask.DelayRealtime( 250 );
@@ -831,10 +836,17 @@ internal sealed class MapSolids
 		}
 	}
 
+	/// <summary>Squares of a grid and those up to this many away from them, each once.</summary>
+	public static IEnumerable<(int X, int Y)> Around( IEnumerable<(int X, int Y)> squares, int reach )
+	{
+		var steps = Enumerable.Range( -reach, reach * 2 + 1 );
+		return squares.Distinct().SelectMany( k => steps.SelectMany( x => steps.Select( y => (k.X + x, k.Y + y) ) ) ).Distinct();
+	}
+
 	/// <summary>Squares that have become solid within reach of any of these places, nearest first, each of them once.</summary>
 	public List<BBox> TakeNew( IReadOnlyList<Vector3> places, float reach, int most )
 	{
-		BBox Box( (int X, int Y) k ) => new( new Vector3( k.X, k.Y ) * Cell * Metre, new Vector3( k.X + 1, k.Y + 1 ) * Cell * Metre );
+		static BBox Box( (int X, int Y) k ) => new( new Vector3( k.X, k.Y ) * Cell * Metre, new Vector3( k.X + 1, k.Y + 1 ) * Cell * Metre );
 		var some = _new.Select( k => (Key: k, Away: places.Count == 0 ? float.MaxValue : places.Min( p => p.WithZ( 0 ).Distance( Box( k ).Center ) )) )
 			.Where( k => k.Away < reach ).OrderBy( k => k.Away ).Take( most ).ToArray();
 		foreach ( var (key, _) in some )
@@ -888,15 +900,17 @@ internal sealed class MapSolids
 			return places.Count == 0 ? float.MaxValue : places.Min( p => Vector2.Distance( new Vector2( p.x, p.y ) / Metre, middle ) );
 		}
 		foreach ( var (key, made) in _made.Where( x => !_kept.Contains( x.Key ) && Away( x.Key ) > Far ).Take( 4 ).ToArray() )
-			{
-				made?.Destroy();
-				_made.Remove( key );
-				_new.Remove( key );
-			}
+		{
+			made?.Destroy();
+			_made.Remove( key );
+			_new.Remove( key );
+		}
 
 		int reach = (int)MathF.Ceiling( near / Cell );
-		var wanted = places.Select( p => Square( p / Metre ) ).Distinct().SelectMany( k => Enumerable.Range( -reach, reach * 2 + 1 ).SelectMany( x => Enumerable.Range( -reach, reach * 2 + 1 ).Select( y => (X: k.X + x, Y: k.Y + y) ) ) )
-			.Distinct().Where( k => _squares.ContainsKey( k ) && !_made.ContainsKey( k ) && !_making.Contains( k ) ).Select( k => (Key: k, Away: Away( k )) ).Where( k => k.Away < near ).OrderBy( k => k.Away ).Select( k => k.Key ).ToArray();
+		var wanted = Around( places.Select( p => Square( p / Metre ) ), reach )
+			.Where( k => _squares.ContainsKey( k ) && !_made.ContainsKey( k ) && !_making.Contains( k ) )
+			.Select( k => (Key: k, Away: Away( k )) ).Where( k => k.Away < near ).OrderBy( k => k.Away )
+			.Select( k => k.Key ).ToArray();
 		if ( !_ready ) _kept.UnionWith( wanted );
 		// A few at a time, so that a moving player's new surroundings are asked for again before all the old ones are done.
 		foreach ( var group in wanted.Take( !_ready ? int.MaxValue : Workers * 6 ).Chunk( Workers ) )

@@ -1,5 +1,4 @@
 using Marathon.Formats;
-using Marathon.Tiger;
 
 namespace Marathon;
 

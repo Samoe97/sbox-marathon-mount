@@ -1,6 +1,3 @@
-using System;
-using System.IO;
-
 namespace Marathon.Formats;
 
 /// <summary>Packs baked pictures into block-compressed DDS files with all their mips, so they cost no more video memory than the game's own.</summary>

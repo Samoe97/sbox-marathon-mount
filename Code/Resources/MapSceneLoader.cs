@@ -1,5 +1,4 @@
 using System.Text.Json.Nodes;
-using Sandbox.Mounting;
 
 namespace Marathon;
 
@@ -7,9 +6,15 @@ namespace Marathon;
 /// A map as a scene: its light, its sky and air, places to spawn and a <see cref="Game.MarathonMap"/>, which reads the rest
 /// from the packages once the scene is running. s&amp;box's map picker lists it.
 /// </summary>
-internal sealed class MapSceneLoader( MapKind kind ) : ResourceLoader<MarathonMount>, ITitleProvider
+internal sealed class MapSceneLoader( MapKind kind ) : ResourceLoader<MarathonMount>, ITitleProvider, IThumbnailProvider
 {
 	public string Title => kind.Title;
+
+	Texture _picture;
+	/// <summary>The zone's picture from the game's own menus. Kept: the picker only asks for it when it draws the list.</summary>
+	public Texture Thumbnail => _picture.IsValid() || Host is null || Application.IsHeadless ? _picture : _picture = Host.LoadTexture( kind.Picture );
+
+	protected override void Shutdown() => _picture = null;
 
 	protected override object Load()
 	{
@@ -19,9 +24,18 @@ internal sealed class MapSceneLoader( MapKind kind ) : ResourceLoader<MarathonMo
 
 		JsonObject Thing( string name, Vector3 at, Rotation turn, string tags, params JsonNode[] components ) => new()
 		{
-			["__guid"] = Id(), ["__version"] = 2, ["Flags"] = 0, ["Name"] = name, ["Enabled"] = true, ["Tags"] = tags, ["NetworkMode"] = 2,
-			["Position"] = Json.ToNode( at ), ["Rotation"] = Json.ToNode( turn ), ["Scale"] = "1,1,1",
-			["Components"] = new JsonArray( components ), ["Children"] = new JsonArray(),
+			["__guid"] = Id(),
+			["__version"] = 2,
+			["Flags"] = 0,
+			["Name"] = name,
+			["Enabled"] = true,
+			["Tags"] = tags,
+			["NetworkMode"] = 2,
+			["Position"] = Json.ToNode( at ),
+			["Rotation"] = Json.ToNode( turn ),
+			["Scale"] = "1,1,1",
+			["Components"] = new JsonArray( components ),
+			["Children"] = new JsonArray(),
 		};
 		JsonObject Part( string type, params (string Key, JsonNode Value)[] values )
 		{
@@ -53,7 +67,7 @@ internal sealed class MapSceneLoader( MapKind kind ) : ResourceLoader<MarathonMo
 				Part( "Sandbox.ColorAdjustments", ("Saturation", look.Vivid) ),
 				Part( "Sandbox.Bloom", ("__version", 1), ("Strength", look.Glow), ("Threshold", 1f) ) ),
 		};
-		foreach ( var (at, yaw) in Host.MapSpawns( kind ) )
+		foreach ( var (at, yaw) in MarathonMount.MapSpawns( kind ) )
 			things.Add( Thing( "Spawn", at, Rotation.FromYaw( yaw ), "", Part( "Sandbox.SpawnPoint" ) ) );
 		// Numbers made in code keep their exact type; ones read from text can be read back as any.
 		return new SceneFile { GameObjects = things.Select( t => JsonNode.Parse( t.ToJsonString() ).AsObject() ).ToArray(), SceneProperties = new JsonObject() };

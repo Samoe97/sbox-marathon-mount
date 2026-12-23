@@ -1,6 +1,6 @@
 // Puts every enemy in a row, frozen (no thinking), high above the map, for pictures. tools/npcs.sh takes them.
 var scene = Game.ActiveScene; foreach ( var g in scene.GetAllObjects( false ).Where( x => x.Name == "npcshot" ).ToArray() ) g.Destroy();
-var ids = System.IO.File.ReadAllText( "C:/Users/samoe/Documents/Code/s&box/mounts/marathon/tools/out/npcs.txt" ).Trim().Split( ' ' ); var o = new List<string>();
+var ids = System.IO.File.ReadAllText( "@MOUNT@/tools/out/npcs.txt" ).Trim().Split( ' ' ); var o = new List<string>();
 for ( int i = 0; i < ids.Length; i++ )
 {
 	var prefab = await ResourceLibrary.LoadAsync<PrefabFile>( $"mount://marathon/enemies/{ids[i]}.prefab" ); if ( prefab is null ) { o.Add( $"{ids[i]} no prefab" ); continue; }

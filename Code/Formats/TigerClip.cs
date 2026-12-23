@@ -1,6 +1,3 @@
-using System;
-using System.Collections.Generic;
-
 namespace Marathon.Formats;
 
 /// <summary>
@@ -145,10 +142,7 @@ public sealed class TigerClip
 
 	readonly Dictionary<uint, float[]> curves = [];
 
-	/// <summary>Whether the clip says anything about a named value, such as how hard a jet burns.</summary>
-	public bool HasCurve( uint name ) => curves.ContainsKey( name );
-
-	/// <summary>A named value at a (fractional) frame; 0 when the clip doesn't have it.</summary>
+	/// <summary>A named value, such as how hard a jet burns, at a (fractional) frame; 0 when the clip doesn't have it.</summary>
 	public float Curve( uint name, float frame )
 	{
 		if ( !curves.TryGetValue( name, out var values ) ) return 0;
@@ -454,14 +448,6 @@ public sealed class TigerClip
 	{
 		if ( (uint)slot >= (uint)scale.Length || scale[slot] is null ) return 1f;
 		return scale[slot][Math.Clamp( (int)frame, 0, scale[slot].Length - 1 )];
-	}
-
-	/// <summary>The slot's own transform in metres. False when the clip doesn't touch the slot.</summary>
-	public bool SlotTransform( int slot, float frame, out Vector3 position, out Rotation rotation )
-	{
-		position = PositionAt( slot, frame );
-		rotation = RotationAt( slot, frame );
-		return HasRotation( slot ) || HasPosition( slot );
 	}
 
 	/// <summary>

@@ -1,5 +1,5 @@
 // Puts enemies on the ground round the player on the open map and logs what they do for 20 seconds. out/map-fight.txt: x y z (metres), then the kinds.
-const float M = 39.37f; var dir = "C:/Users/samoe/Documents/Code/s&box/mounts/marathon/tools/out/"; var scene = Game.ActiveScene; var a = System.IO.File.ReadAllText( dir + "map-fight.txt" ).Trim().Split( ' ' ); var o = new List<string>();
+const float M = 39.37f; var dir = "@MOUNT@/tools/out/"; var scene = Game.ActiveScene; var a = System.IO.File.ReadAllText( dir + "map-fight.txt" ).Trim().Split( ' ' ); var o = new List<string>();
 foreach ( var e in scene.GetAllComponents<Marathon.Game.MarathonEnemy>().ToArray() ) e.GameObject.Destroy();
 var player = scene.GetAllComponents<PlayerController>().First().GameObject; var at = new Vector3( a[0].ToFloat(), a[1].ToFloat(), a[2].ToFloat() + 0.3f ) * M; player.WorldPosition = at; player.Transform.ClearInterpolation();
 var nav = scene.NavMesh; o.Add( $"nav enabled {nav.IsEnabled} generating {nav.IsGenerating} here {nav.GetClosestPoint( at, 200 )}" ); await Task.Delay( 3000 );

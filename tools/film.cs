@@ -1,5 +1,5 @@
 // film.txt lines: name|hash|jump/reload/empty/fire|frames|step ms   -> film/<n>_<k>.png
-var dir = "C:/Users/samoe/Documents/Code/s&box/mounts/marathon/tools/out/";
+var dir = "@MOUNT@/tools/out/";
 var scene = Game.ActiveScene; var mnt = Sandbox.Mounting.Directory.Get( "marathon" ); var o = new List<string>();
 System.IO.Directory.CreateDirectory( dir + "film" );
 var inv = scene.GetAllComponents<BaseInventoryComponent>().First(); var bmp = new Bitmap( 640, 360 );

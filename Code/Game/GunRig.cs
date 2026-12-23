@@ -30,6 +30,8 @@ public sealed class GunRig : Component
 	Rotation[] localRot, modelRot;
 	Vector3[] localPos, modelPos;
 	float[] scale;
+	Model boned;
+	BoneCollection.Bone[] bones;
 	bool loaded;
 	uint clipTag;
 	float clipFrame;
@@ -100,11 +102,15 @@ public sealed class GunRig : Component
 		}
 		skeleton.ToModel( localRot, localPos, modelRot, modelPos );
 
-		var bones = Renderer.Model.Bones;
+		if ( boned != Renderer.Model )
+		{
+			// Looking bones up by name every frame would make a name for each of them every time.
+			boned = Renderer.Model;
+			bones = Enumerable.Range( 0, skeleton.Count ).Select( i => boned.Bones.GetBone( BodyModelLoader.BoneName( skeleton, i ) ) ).ToArray();
+		}
 		for ( int i = 0; i < skeleton.Count; i++ )
 		{
-			var bone = bones.GetBone( BodyModelLoader.BoneName( skeleton, i ) );
-			if ( bone is not null ) Renderer.SetBoneTransform( bone, new Transform( modelPos[i] * Scale, modelRot[i], MathF.Max( scale[i], 0.001f ) ) );
+			if ( bones[i] is { } bone ) Renderer.SetBoneTransform( bone, new Transform( modelPos[i] * Scale, modelRot[i], MathF.Max( scale[i], 0.001f ) ) );
 		}
 
 		Renderer.RenderOptions.Game = !Hidden;

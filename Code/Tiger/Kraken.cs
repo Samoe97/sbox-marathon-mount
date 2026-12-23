@@ -25,8 +25,6 @@ block copies of the original are replaced by exact-length forward copies. Only d
 type 6 (Kraken) is supported.
 */
 
-using System;
-using System.Collections.Generic;
 using System.Numerics;
 
 namespace Marathon.Tiger;
@@ -648,7 +646,7 @@ public sealed class KrakenDecompressor : IBlockDecompressor
 			srcMidBitpos &= 7;
 		}
 
-		for (;;)
+		for (; ; )
 		{
 			if ( dst >= dstEnd ) break;
 
@@ -878,7 +876,7 @@ public sealed class KrakenDecompressor : IBlockDecompressor
 
 		int count = -(int)br.BitPos;
 		uint v = Rd8( p++ ) & (255u >> (int)br.BitPos);
-		for (;;)
+		for (; ; )
 		{
 			if ( v == 0 ) count += 8;
 			else
@@ -1725,7 +1723,7 @@ public sealed class KrakenDecompressor : IBlockDecompressor
 
 		if ( dst < dstEnd )
 		{
-			for (;;)
+			for (; ; )
 			{
 				FwdBits( ref bitsF, ref ptrF, ref bitposF );
 				if ( Round( ref state0, ref bitsF, ref bitposF, ref dst, dstEnd ) ) break;

@@ -55,8 +55,8 @@ internal static class ArmRig
 			{
 				case LeftClavicle: bones[i] = FromRoot( 5 ); break;
 				case RightClavicle: bones[i] = FromRoot( 7 ); break;
-				case LeftUpper: Arm( s, bones, slots, FromRoot( 6 ), LeftUpper, LeftFore, LeftWrist, LeftHand, slots[LeftHandSlot], slots[9] ); break;
-				case RightUpper: Arm( s, bones, slots, FromRoot( 8 ), RightUpper, RightFore, RightWrist, RightHand, slots[RightHandSlot], slots[10] ); break;
+				case LeftUpper: Arm( s, bones, FromRoot( 6 ), LeftUpper, LeftFore, LeftWrist, LeftHand, slots[LeftHandSlot], slots[9] ); break;
+				case RightUpper: Arm( s, bones, FromRoot( 8 ), RightUpper, RightFore, RightWrist, RightHand, slots[RightHandSlot], slots[10] ); break;
 				case LeftFore or RightFore or LeftWrist or RightWrist or LeftHand or RightHand:
 					bones[i] = solved[i]; break;
 			}
@@ -68,8 +68,10 @@ internal static class ArmRig
 	/// <summary>Forearm bones that turn with the wrist: which forearm and wrist, and how much of the turn.</summary>
 	static readonly Dictionary<int, (int Fore, int Wrist, float Share)> twist = new()
 	{
-		[35] = (LeftFore, LeftWrist, 0.5f), [38] = (LeftFore, LeftWrist, 1f),
-		[41] = (RightFore, RightWrist, 0.5f), [44] = (RightFore, RightWrist, 1f),
+		[35] = (LeftFore, LeftWrist, 0.5f),
+		[38] = (LeftFore, LeftWrist, 1f),
+		[41] = (RightFore, RightWrist, 0.5f),
+		[44] = (RightFore, RightWrist, 1f),
 	};
 
 	static readonly int?[] fingerSlot = BuildFingerSlots();
@@ -82,7 +84,7 @@ internal static class ArmRig
 		return r;
 	}
 
-	static void Arm( TigerSkeleton s, Transform[] bones, Transform[] slots, Transform upper, int upperBone, int foreBone, int wristBone, int handBone, Transform hand, Transform wristInHand )
+	static void Arm( TigerSkeleton s, Transform[] bones, Transform upper, int upperBone, int foreBone, int wristBone, int handBone, Transform hand, Transform wristInHand )
 	{
 		var wrist = hand.ToWorld( wristInHand );
 		var toElbow = s.LocalPosition[foreBone];

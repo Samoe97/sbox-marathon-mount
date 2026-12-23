@@ -1,4 +1,3 @@
-using System;
 using Marathon.Formats;
 
 namespace Marathon.Game;
@@ -104,7 +103,9 @@ internal sealed class EnemyFall
 			if ( !human )
 			{
 				var box = body.AddComponent<BoxCollider>();
-				var around = BBox.FromPoints( Enumerable.Range( 0, count ).Where( b => skeleton.Parent[b] > 0 || skeleton.NameHash[b] == HumanBones.Pelvis ).Select( b => rot[bone].Inverse * (pos[b] - pos[bone]) * Metre * size ) );
+				var around = BBox.FromPoints( Enumerable.Range( 0, count )
+					.Where( b => skeleton.Parent[b] > 0 || skeleton.NameHash[b] == HumanBones.Pelvis )
+					.Select( b => rot[bone].Inverse * (pos[b] - pos[bone]) * Metre * size ) );
 				box.Center = around.Center;
 				box.Scale = around.Size + Vector3.One * 5 * size;
 				continue;
@@ -230,17 +231,20 @@ internal sealed class EnemyFall
 		return body;
 	}
 
+	static void Slow( Rigidbody body )
+	{
+		if ( !body.IsValid() || body.Sleeping ) return;
+		if ( body.Velocity.Length > Fastest ) body.Velocity = body.Velocity.ClampLength( Fastest );
+		if ( body.AngularVelocity.Length > 20 ) body.AngularVelocity = body.AngularVelocity.ClampLength( 20 );
+	}
+
 	/// <summary>Puts the pose where the bodies are.</summary>
 	public void Read( Transform place, Rotation[] rot, Vector3[] pos, GameObject weapon, float dt )
 	{
 		age += dt;
 		// Pieces caught in a wall are pushed out with any force it takes; nothing that falls is this fast.
-		foreach ( var body in gun.IsValid() ? bodies.Append( gun ) : bodies )
-		{
-			if ( !body.IsValid() || body.Sleeping ) continue;
-			if ( body.Velocity.Length > Fastest ) body.Velocity = body.Velocity.ClampLength( Fastest );
-			if ( body.AngularVelocity.Length > 20 ) body.AngularVelocity = body.AngularVelocity.ClampLength( 20 );
-		}
+		foreach ( var body in bodies ) Slow( body );
+		Slow( gun );
 		// If it had to be lifted out of the ground, that shows as a quick rise instead of a jump.
 		var below = Vector3.Down * lift * MathF.Max( 0, 1 - age / 0.15f );
 		for ( int b = 0; b < skeleton.Count; b++ )

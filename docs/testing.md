@@ -12,6 +12,7 @@ bash tools/editor.sh
 |---|---|
 | `ready.sh` | waits for the mount, enters play mode, waits for the player |
 | `errors.sh` | prints the project's compile errors |
+| `style.sh` | checks the code against s&box's formatting rules (`.editorconfig`, the same file its other mounts have) and for unused code; needs no editor. Fix the formatting with `dotnet format whitespace Code --folder` |
 | `cw.sh` | after an edit: waits for the hot compile and prints errors |
 | `run.sh x.cs` | runs C# in the editor. A `.body` file also gets the mount's internals (`pre.inc`: `mount`, `ReadTag`, `packages`, ...) |
 | `film.sh from to out.png` | both reloads of some guns, twelve frames each (line numbers in `guns.txt`, 1 to 31) |
@@ -66,6 +67,7 @@ bash tools/editor.sh
 | `measure/hits.cs` | hits a recruit, a runner and a husk and says which effects appeared |
 | `editor.watch.ps1` | logs the editor's memory and closes it above 18 GB (`-Most`) or when the computer has less than 3 GB free (`-Left`). Run it next to the editor whenever a map is opened |
 | `build.sh` | writes `build/Marathon` from the open editor's code |
+| `release.sh version` | packs the build and the installer into `release/marathon-mount-<version>.zip`, ready to attach to a GitHub release |
 
 **Pitfalls**
 

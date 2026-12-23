@@ -1,5 +1,5 @@
 // does Reload() start on an empty gun, straight after a finished partial reload? (guns.txt lines, or film.txt if present in out/only.txt)
-var dir = "C:/Users/samoe/Documents/Code/s&box/mounts/marathon/tools/"; var scene = Game.ActiveScene; var mnt = Sandbox.Mounting.Directory.Get( "marathon" ); var o = new List<string>();
+var dir = "@MOUNT@/tools/"; var scene = Game.ActiveScene; var mnt = Sandbox.Mounting.Directory.Get( "marathon" ); var o = new List<string>();
 var inv = scene.GetAllComponents<BaseInventoryComponent>().First();
 foreach ( var line in System.IO.File.ReadAllLines( dir + "out/only.txt" ) )
 {

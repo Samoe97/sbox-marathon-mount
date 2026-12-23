@@ -11,7 +11,7 @@ foreach ( var kind in new[] { "assault", "assault_cmdr" } )
 	var p = await ResourceLibrary.LoadAsync<PrefabFile>( $"mount://marathon/enemies/{kind}.prefab" );
 	Marathon.Game.MarathonEnemy e = null;
 	async Task Fresh() { if ( e.IsValid() ) e.GameObject.Destroy(); e = GameObject.Clone( p, new Transform( at ) ).GetComponent<Marathon.Game.MarathonEnemy>(); await GameTask.DelayRealtimeSeconds( 0.7f ); }
-	void Picture( float yaw, float up = 60, float far = 130 ) { var mid = e.WorldPosition + Vector3.Up * 45; cg.WorldPosition = mid + (e.WorldRotation * Rotation.FromYaw( yaw )).Forward * far + Vector3.Up * (up - 45); cg.WorldRotation = Rotation.LookAt( mid - cg.WorldPosition ); cam.RenderToBitmap( bmp ); System.IO.File.WriteAllBytes( $"C:/Users/samoe/Documents/Code/s&box/mounts/marathon/tools/out/shield_{shot++}.png", bmp.ToPng() ); }
+	void Picture( float yaw, float up = 60, float far = 130 ) { var mid = e.WorldPosition + Vector3.Up * 45; cg.WorldPosition = mid + (e.WorldRotation * Rotation.FromYaw( yaw )).Forward * far + Vector3.Up * (up - 45); cg.WorldRotation = Rotation.LookAt( mid - cg.WorldPosition ); cam.RenderToBitmap( bmp ); System.IO.File.WriteAllBytes( $"@MOUNT@/tools/out/shield_{shot++}.png", bmp.ToPng() ); }
 	string Shoot( string what, Vector3 from, Vector3 to, float damage, bool blast = false )
 	{
 		float b = e.Barrier, h = e.Health, s = e.Shield; var tr = scene.Trace.Ray( from, from + (to - from).Normal * 600 ).WithoutTags( "playercontroller", "trigger", "playerclip" ).IgnoreGameObjectHierarchy( player ).UseHitboxes().Run();

@@ -226,7 +226,7 @@ public sealed class MarathonMount : BaseGameMount
 	}
 
 	/// <summary>Places to start on a map, in s&amp;box units, and the way to face.</summary>
-	internal IEnumerable<(Vector3 Position, float Yaw)> MapSpawns( MapKind kind ) => kind.Spawns.Select( s => (new Vector3( s.x, s.y, s.z ) * MapModels.Metre, s.w) );
+	internal static IEnumerable<(Vector3 Position, float Yaw)> MapSpawns( MapKind kind ) => kind.Spawns.Select( s => (new Vector3( s.x, s.y, s.z ) * MapModels.Metre, s.w) );
 
 	/// <summary>The class of the structure a tag stands for, or 0 if it isn't one.</summary>
 	internal uint TagClass( uint tag )
@@ -389,7 +389,9 @@ public sealed class MarathonMount : BaseGameMount
 		try { if ( Sandbox.FileSystem.Cache?.Get( key ) is { Length: 1 } ) { _warm = true; return; } }
 		catch ( Exception ) { }
 
-		var models = _index.Gear.Select( g => g.Model ).Where( m => _named.Contains( m ) ).Concat( GunRecord.Parts ).Append( ArmsBody ).Distinct().Select( m => (Model: m, Look: 0, Owner: 0u, Enemy: (uint?)null) )
+		var models = _index.Gear.Select( g => g.Model ).Where( m => _named.Contains( m ) )
+			.Concat( GunRecord.Parts ).Append( ArmsBody ).Distinct()
+			.Select( m => (Model: m, Look: 0, Owner: 0u, Enemy: (uint?)null) )
 			.Concat( EnemyCatalog.All.Select( k => (Model: k.Model, Look: k.Look, Owner: k.Looks, Enemy: (uint?)k.Version) ) )
 			.Concat( EnemyCatalog.All.SelectMany( k => k.Pieces ?? [] ).Select( p => p.Model ).Distinct().Select( m => (Model: m, Look: 0, Owner: 0u, Enemy: (uint?)0) ) ).ToArray();
 		var done = new HashSet<(uint, bool, int)>();
@@ -785,7 +787,7 @@ public sealed class MarathonMount : BaseGameMount
 	/// Adds a prefab for the spawn menu under its readable name, and once more under its lasting one without a tag, which
 	/// isn't listed: saved games made before the readable names still find it there.
 	/// </summary>
-	T AddSpawnable<T>( MountContext context, string folder, string title, string lasting, string tag, Func<T> make ) where T : ResourceLoader
+	static T AddSpawnable<T>( MountContext context, string folder, string title, string lasting, string tag, Func<T> make ) where T : ResourceLoader
 	{
 		var path = $"{folder}/{FileName( title )}";
 		var prefab = make();

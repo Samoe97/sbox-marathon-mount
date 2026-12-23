@@ -151,7 +151,8 @@ internal sealed class MaterialBake
 	/// <param name="hurry">Make a <see cref="Rough"/> one if it isn't stored and needs pictures of its own.</param>
 	public static MaterialBake Of( MarathonMount mount, uint hash, uint[] textures, bool blended, int paint = 0, Dictionary<uint, float> values = null, bool hurry = false, bool fine = false )
 	{
-		var key = $"marathon-material-{Version}-{mount.PackageKey}-{hash:x8}{(blended ? "b" : "")}{(paint > 0 ? $"p{paint}" : "")}{(values is null ? "" : string.Concat( values.Select( x => $"-{x.Key:x8}={x.Value}" ) ))}";
+		var chosen = values is null ? "" : string.Concat( values.Select( x => $"-{x.Key:x8}={x.Value}" ) );
+		var key = $"marathon-material-{Version}-{mount.PackageKey}-{hash:x8}{(blended ? "b" : "")}{(paint > 0 ? $"p{paint}" : "")}{chosen}";
 		string fineKey = key + "f";
 		try
 		{
@@ -394,7 +395,8 @@ internal sealed class MaterialBake
 			to.Channels[Pixels.Metal][at] = Math.Clamp( Out( 8, i, 0 ) / MathF.Max( made, Pixels.Least ), 0, 1 );
 			to.Channels[Pixels.Smooth][at] = Math.Clamp( length * 4 - 3, 0, 1 );
 			to.Channels[Pixels.Glow][at] = made < Pixels.Least ? 0.5f : Math.Clamp( Out( 9, i, 0.5f ) / made, 0, 1 );
-			to.Channels[Pixels.Opaque][at] = runner.Discarded is { } gone && BitConverter.SingleToInt32Bits( gone[gone.Length == 1 ? 0 : i] ) != 0 ? 0 : inverted ? opaque : blended ? Math.Clamp( Out( 3, i, 1 ), 0, 1 ) : 1;
+			bool cut = runner.Discarded is { } gone && BitConverter.SingleToInt32Bits( gone[gone.Length == 1 ? 0 : i] ) != 0;
+			to.Channels[Pixels.Opaque][at] = cut ? 0 : inverted ? opaque : blended ? Math.Clamp( Out( 3, i, 1 ), 0, 1 ) : 1;
 		}
 	}
 
@@ -461,12 +463,26 @@ internal sealed class MaterialBake
 		Vector2 Fit() => new( r.ReadSingle(), r.ReadSingle() );
 		return new MaterialBake
 		{
-			Color = r.ReadUInt32(), Normal = r.ReadUInt32(), Scale = Vector(), Offset = Vector(),
-			Metalness = r.ReadSingle(), Smoothness = r.ReadSingle(), Glow = r.ReadSingle(),
-			OpacityScale = r.ReadSingle(), OpacityOffset = r.ReadSingle(),
-			Surface = r.ReadUInt32(), MetalFit = Fit(), SmoothFit = Fit(), GlowFit = Fit(),
-			Cutout = r.ReadBoolean(), Blended = r.ReadBoolean(), OpacityInRed = r.ReadBoolean(), Hidden = r.ReadBoolean(),
-			ColorFile = File(), NormalFile = File(), SurfaceFile = File(),
+			Color = r.ReadUInt32(),
+			Normal = r.ReadUInt32(),
+			Scale = Vector(),
+			Offset = Vector(),
+			Metalness = r.ReadSingle(),
+			Smoothness = r.ReadSingle(),
+			Glow = r.ReadSingle(),
+			OpacityScale = r.ReadSingle(),
+			OpacityOffset = r.ReadSingle(),
+			Surface = r.ReadUInt32(),
+			MetalFit = Fit(),
+			SmoothFit = Fit(),
+			GlowFit = Fit(),
+			Cutout = r.ReadBoolean(),
+			Blended = r.ReadBoolean(),
+			OpacityInRed = r.ReadBoolean(),
+			Hidden = r.ReadBoolean(),
+			ColorFile = File(),
+			NormalFile = File(),
+			SurfaceFile = File(),
 		};
 	}
 }

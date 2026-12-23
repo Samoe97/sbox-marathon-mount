@@ -16,8 +16,15 @@ internal static class RunnerCatalog
 	/// <summary>The animation rig that goes with each skeleton.</summary>
 	static readonly Dictionary<uint, uint> Rigs = new()
 	{
-		[0x80AA0D7A] = 0x80AA0EBE, [0x80AA11F9] = 0x80AA1264, [0x80AA1278] = 0x80AA12ED, [0x80AA12FF] = 0x80AA1342, [0x80AA1C35] = 0x80AA1C4C,
-		[0x80AA1353] = 0x80AA1378, [0x80AA1425] = 0x80AA145A, [0x80AA154A] = 0x80AA1568, [0x80AA2271] = 0x80AA2274,
+		[0x80AA0D7A] = 0x80AA0EBE,
+		[0x80AA11F9] = 0x80AA1264,
+		[0x80AA1278] = 0x80AA12ED,
+		[0x80AA12FF] = 0x80AA1342,
+		[0x80AA1C35] = 0x80AA1C4C,
+		[0x80AA1353] = 0x80AA1378,
+		[0x80AA1425] = 0x80AA145A,
+		[0x80AA154A] = 0x80AA1568,
+		[0x80AA2271] = 0x80AA2274,
 	};
 
 	/// <summary>
@@ -27,9 +34,16 @@ internal static class RunnerCatalog
 	/// </summary>
 	static readonly EnemyClips Clips = new()
 	{
-		Idle = 0x80A76054, Aim = 0x80A762FA, Look = 0x80A76315,
-		Walk = [0x80A76362, 0x80A76433, 0x80A76212, 0x80A76153], Run = [0x80A7629D, 0x80A76168, 0x80A760DB, 0x80A760FA], Sprint = 0x80A763A6,
-		Airborne = 0x80A76163, EvadeLeft = 0x80A7614C, EvadeRight = 0x80A764D2, Fire = 0x80A76133,
+		Idle = 0x80A76054,
+		Aim = 0x80A762FA,
+		Look = 0x80A76315,
+		Walk = [0x80A76362, 0x80A76433, 0x80A76212, 0x80A76153],
+		Run = [0x80A7629D, 0x80A76168, 0x80A760DB, 0x80A760FA],
+		Sprint = 0x80A763A6,
+		Airborne = 0x80A76163,
+		EvadeLeft = 0x80A7614C,
+		EvadeRight = 0x80A764D2,
+		Fire = 0x80A76133,
 		Melee = [0x80A762C5, 0x80A760EF],
 		Flinches = [0x80A762AA, 0x80A76435, 0x80A76187],
 		Deaths = [0x80A7615B, 0x80A76162, 0x80A76384, 0x80A76487, 0x80A76506, 0x80A76562, 0x80A760EE],

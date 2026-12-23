@@ -27,7 +27,12 @@ internal static class MapModels
 		if ( mesh is null ) return null;
 
 		var buffers = new Dictionary<uint, (byte[] Data, int Length)>();
-		try { return await Scenery( mount, tag, mesh, fine, header => buffers.TryGetValue( header, out var known ) ? known : buffers[header] = header == 0xFFFFFFFF ? default : mount.BorrowTagData( header ) ); }
+		(byte[] Data, int Length) Read( uint header )
+		{
+			if ( !buffers.TryGetValue( header, out var known ) ) buffers[header] = known = header == 0xFFFFFFFF ? default : mount.BorrowTagData( header );
+			return known;
+		}
+		try { return await Scenery( mount, tag, mesh, fine, Read ); }
 		finally { foreach ( var (data, _) in buffers.Values ) if ( data is not null ) System.Buffers.ArrayPool<byte>.Shared.Return( data ); }
 	}
 
@@ -286,7 +291,7 @@ internal static class MapModels
 		var mesh = new Mesh( material );
 		mesh.CreateVertexBuffer( vertices.Count, vertices );
 		mesh.CreateIndexBuffer( indices.Count, indices );
-		var bounds = new BBox( vertices[0].Position );
+		var bounds = BBox.FromPositionAndSize( vertices[0].Position );
 		foreach ( var v in vertices ) bounds = bounds.AddPoint( v.Position );
 		mesh.Bounds = bounds;
 		return mesh;

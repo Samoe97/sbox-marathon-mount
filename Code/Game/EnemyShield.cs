@@ -134,7 +134,7 @@ internal sealed class EnemyShield : IDisposable
 			set.Set( "ShieldAlarm", owner.alarm );
 			// Past a half gone the pattern alone can still beat 1, so the last of it is pushed out.
 			set.Set( "ShieldGone", Gone( owner.formed ) + MathF.Max( 0, 0.5f - owner.formed ) * 2 );
-			Graphics.GrabFrameTexture( "ShieldBehind", set, false );
+			Graphics.GrabFrameTexture( "ShieldBehind", set, Graphics.DownsampleMethod.None );
 			Graphics.Draw( owner.now.AsSpan(), owner.now.Length, material, set, Graphics.PrimitiveType.Triangles );
 		}
 	}

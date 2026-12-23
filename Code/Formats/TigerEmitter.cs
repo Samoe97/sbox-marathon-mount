@@ -1,5 +1,3 @@
-using System;
-using System.Collections.Generic;
 using Vec4 = System.Numerics.Vector4;
 
 namespace Marathon.Formats;
@@ -100,7 +98,7 @@ public sealed class TigerEmitter
 	public void Step( float time, Func<uint, float> named )
 	{
 		rate = 0;
-		Run( emitter, state, time, 0, named );
+		Run( emitter, state, time, named );
 	}
 
 	public Particle Spawn( Func<uint, float> named )
@@ -109,10 +107,10 @@ public sealed class TigerEmitter
 		var random = System.Random.Shared;
 		p.Values[Input * Registers + 10] = new( 0, random.NextSingle(), random.NextSingle(), random.NextSingle() );
 		p.Values[Input * Registers + 11] = new( random.NextSingle(), random.NextSingle(), 0, 0 );
-		Run( birth, p, 0, 0, named );
+		Run( birth, p, 0, named );
 		// Born at the mounting point, along its X; some emitters turn that and move it.
 		(p.Values[Scratch * Registers + 2], p.Values[Scratch * Registers + 3]) = (p.Values[Scratch * Registers + 2] with { X = 1, Y = 0, Z = 0 }, p.Values[Scratch * Registers + 3] with { X = 0, Y = 0, Z = 0 });
-		Run( place, p, 0, 0, named );
+		Run( place, p, 0, named );
 		if ( p.Values[Life * Registers].Z is var life and > 0 ) p.Lifetime = MathF.Min( life, MaxLife );
 		return p;
 	}
@@ -122,10 +120,10 @@ public sealed class TigerEmitter
 	{
 		float age = Math.Clamp( p.Age / MathF.Max( p.Lifetime, 0.001f ), 0, 1 );
 		for ( int n = AlongInput; n <= (Single ? PlaceInput : AlongInput); n++ ) p.Values[Input * Registers + n].W = age;
-		Run( update, p, time, age, named );
+		Run( update, p, time, named );
 	}
 
-	void Run( (int From, int To) part, Particle p, float time, float age, Func<uint, float> named )
+	void Run( (int From, int To) part, Particle p, float time, Func<uint, float> named )
 	{
 		stack.Clear();
 		var v = p.Values;
@@ -176,18 +174,18 @@ public sealed class TigerEmitter
 				case 0x4B: stack.Push( default ); i++; break;
 				case 0x4C: { int r = Register( next, code[i + 2] ); stack.Push( r < 0 ? default : Take( next == 5 ? state.Values[r] : v[r], code[i + 3] ) ); i += 4; break; }
 				case 0x4D:
-				{
-					int r = Register( next, code[i + 2] );
-					var value = Pop();
-					if ( r >= 0 )
 					{
-						ref var target = ref (next == 5 ? ref state.Values[r] : ref v[r]);
-						target = Put( target, value, code[i + 3] );
+						int r = Register( next, code[i + 2] );
+						var value = Pop();
+						if ( r >= 0 )
+						{
+							ref var target = ref (next == 5 ? ref state.Values[r] : ref v[r]);
+							target = Put( target, value, code[i + 3] );
+						}
+						if ( ReferenceEquals( p, state ) && next == Scratch && code[i + 3] == 7 ) rate = value.X;
+						i += 4;
+						break;
 					}
-					if ( ReferenceEquals( p, state ) && next == Scratch && code[i + 3] == 7 ) rate = value.X;
-					i += 4;
-					break;
-				}
 				case 0x4E: Pop(); i += 2; break; // how big a volume to be born in; the jets' is a point
 				case 0x51: stack.Push( new( time ) ); i += 2; break;
 				case 0x56: stack.Push( new( named( (uint)(code[i + 1] << 24 | code[i + 2] << 16 | code[i + 3] << 8 | code[i + 4]) ) ) ); i += 5; break;

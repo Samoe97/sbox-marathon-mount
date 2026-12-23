@@ -24,7 +24,6 @@ internal static class TigerArray
 /// </summary>
 internal static class MapTable
 {
-	public const uint RowClass = 0x8080B3F5;
 	/// <summary>The kinds of data block.</summary>
 	public const uint Scenery = 0x808085B0, Terrain = 0x80808563, Lights = 0x80808335, Collision = 0x8080A66A;
 	const int RowSize = 0x90;
@@ -113,8 +112,10 @@ internal sealed class StaticMesh
 		if ( d is null || geometry( TigerArray.U32( d, 8 ) ) is not { } g ) return null;
 		var mesh = new StaticMesh
 		{
-			Offset = TigerArray.Vector( g, 0x50 ), Scale = TigerArray.F( g, 0x5C ),
-			UvScale = TigerArray.F( g, 0x60 ), UvOffset = new Vector2( TigerArray.F( g, 0x64 ), TigerArray.F( g, 0x68 ) ),
+			Offset = TigerArray.Vector( g, 0x50 ),
+			Scale = TigerArray.F( g, 0x5C ),
+			UvScale = TigerArray.F( g, 0x60 ),
+			UvOffset = new Vector2( TigerArray.F( g, 0x64 ), TigerArray.F( g, 0x68 ) ),
 		};
 		for ( int i = 0; i < 8; i++ ) mesh.Distances[i] = TigerArray.F( d, 0x44 + i * 4 );
 

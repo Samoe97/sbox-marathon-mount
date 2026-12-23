@@ -1,7 +1,3 @@
-using System;
-using System.Collections.Generic;
-using Marathon.Tiger;
-
 namespace Marathon.Formats;
 
 /// <summary>
@@ -60,8 +56,10 @@ public sealed class GearModel
 		{
 			PositionScale = Vec3( d, 0xA0 ),
 			PositionOffset = Vec3( d, 0xB0 ),
-			UvScaleX = F( d, 0xC0 ), UvScaleY = F( d, 0xC4 ),
-			UvOffsetX = F( d, 0xC8 ), UvOffsetY = F( d, 0xCC ),
+			UvScaleX = F( d, 0xC0 ),
+			UvScaleY = F( d, 0xC4 ),
+			UvOffsetX = F( d, 0xC8 ),
+			UvOffsetY = F( d, 0xCC ),
 			BoundsMin = Vec3( d, 0xE0 ),
 			BoundsMax = Vec3( d, 0xF0 ),
 			BoneCount = (int)U32( d, 0x98 ),

@@ -1,7 +1,3 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
-
 namespace Marathon.Formats;
 
 /// <summary>
@@ -40,7 +36,7 @@ public static class PartGroups
 	public static uint Hash( string name )
 	{
 		uint h = 0x811C9DC5;
-		foreach ( var c in name ) h = unchecked( h * 0x01000193 ) ^ c;
+		foreach ( var c in name ) h = unchecked(h * 0x01000193) ^ c;
 		return h;
 	}
 

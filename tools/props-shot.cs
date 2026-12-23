@@ -1,2 +1,2 @@
 var scene = Game.ActiveScene; var go = new GameObject( true, "gridcam" ); var c = go.AddComponent<CameraComponent>(); c.IsMainCamera = false; c.FieldOfView = 40; c.BackgroundColor = new Color( 0.3f, 0.35f, 0.4f ); c.ZFar = 2000;
-go.WorldPosition = new Vector3( -540, 0, 3000 ); go.WorldRotation = Rotation.Identity; var b = new Bitmap( 1600, 1000 ); c.RenderToBitmap( b ); System.IO.File.WriteAllBytes( "C:/Users/samoe/Documents/Code/s&box/mounts/marathon/tools/out/grid.png", b.ToPng() ); go.Destroy(); return "ok";
+go.WorldPosition = new Vector3( -540, 0, 3000 ); go.WorldRotation = Rotation.Identity; var b = new Bitmap( 1600, 1000 ); c.RenderToBitmap( b ); System.IO.File.WriteAllBytes( "@MOUNT@/tools/out/grid.png", b.ToPng() ); go.Destroy(); return "ok";

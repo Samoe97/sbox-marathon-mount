@@ -1,5 +1,5 @@
 // Filmstrips of hits and deaths: one row each for sparks, shield, blood and gel (hit, then death), seven moments of it -> out/bursts.png
-var dir = "C:/Users/samoe/Documents/Code/s&box/mounts/marathon/tools/out/"; var scene = Game.ActiveScene; var F = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public; var t = typeof( Marathon.Game.HitBurst ); var ages = new[] { 0.01f, 0.04f, 0.08f, 0.14f, 0.22f, 0.34f, 0.5f }; var o = new List<string>();
+var dir = "@MOUNT@/tools/out/"; var scene = Game.ActiveScene; var F = System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public; var t = typeof( Marathon.Game.HitBurst ); var ages = new[] { 0.01f, 0.04f, 0.08f, 0.14f, 0.22f, 0.34f, 0.5f }; var o = new List<string>();
 var eye = scene.Camera.WorldTransform; var go = new GameObject( true, "burstcam" ); var cam = go.AddComponent<CameraComponent>(); cam.IsMainCamera = false; cam.FieldOfView = 40; cam.ZFar = 9000; var bmp = new Bitmap( 240, 240 ); int n = 0;
 foreach ( var kind in Enum.GetValues<Marathon.Game.HitKind>() ) foreach ( bool death in new[] { false, true } )
 {

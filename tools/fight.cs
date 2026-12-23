@@ -1,5 +1,5 @@
 // Drops enemies round the player on a flat arena high above the map and logs what they do. out/fight.txt: seconds, then the kinds.
-var dir = "C:/Users/samoe/Documents/Code/s&box/mounts/marathon/tools/out/"; var scene = Game.ActiveScene; var a = System.IO.File.ReadAllText( dir + "fight.txt" ).Trim().Split( ' ' ); var o = new List<string>();
+var dir = "@MOUNT@/tools/out/"; var scene = Game.ActiveScene; var a = System.IO.File.ReadAllText( dir + "fight.txt" ).Trim().Split( ' ' ); var o = new List<string>();
 foreach ( var e in scene.GetAllComponents<Marathon.Game.MarathonEnemy>().ToArray() ) e.GameObject.Destroy(); foreach ( var g in scene.GetAllObjects( true ).Where( x => x.Name == "arena" ).ToArray() ) g.Destroy();
 var at = new Vector3( 0, 0, 6000 );
 void Box( Vector3 p, Vector3 size ) { var g = new GameObject( true, "arena" ); g.WorldPosition = at + p; var c = g.AddComponent<BoxCollider>(); c.Scale = size; c.Static = true; var r = g.AddComponent<ModelRenderer>(); r.Model = Model.Cube; g.WorldScale = 1; var v = new GameObject( g, true, "look" ); r.Destroy(); var vr = v.AddComponent<ModelRenderer>(); vr.Model = Model.Cube; v.LocalScale = size / 50f; vr.Tint = new Color( 0.1f, 0.11f, 0.12f ); }

@@ -36,14 +36,18 @@ internal sealed class ViewModelAnimator
 		Jump = (0x80A76BC9, 0x80A76A6C, 0x80A76B5C),
 		LandSoft = (0x80A76B27, 0x80A76AFE, 0x80A76B14),
 		LandHard = (0x80A76B3D, 0x80A76BD9, 0x80A76BD4),
-		Walk = 0x80A76A9F, Crouch = 0x80A76A77, AdsCrouch = 0x80A76BA8,
+		Walk = 0x80A76A9F,
+		Crouch = 0x80A76A77,
+		AdsCrouch = 0x80A76BA8,
 	};
 	static readonly SharedClips Pistol = new( 0x80A768F6, 0x80A7685E, 0x80A76892, 0x80A76844, 0x80A76899, 0x80A768F7 )
 	{
 		Jump = (0x80A768E9, 0x80A768B0, 0x80A76852),
 		LandSoft = (0x80A768C1, 0x80A7689D, 0x80A768EC),
 		LandHard = (0x80A768C0, 0x80A76885, 0x80A76903),
-		Walk = 0x80A768AD, Crouch = 0x80A768D9, AdsCrouch = 0x80A76841,
+		Walk = 0x80A768AD,
+		Crouch = 0x80A768D9,
+		AdsCrouch = 0x80A76841,
 	};
 
 	readonly GunRecord record;
@@ -95,8 +99,6 @@ internal sealed class ViewModelAnimator
 	/// <summary>The gun's settled aiming position against the camera, in inches.</summary>
 	public Transform AimedGun => new( ads[GunSlot].Position * Scale, ads[GunSlot].Rotation );
 
-	public bool Reloading => state is State.Reload or State.ReloadEnter or State.ReloadLoop;
-
 	public ViewModelAnimator( GunRecord record )
 	{
 		this.record = record;
@@ -142,7 +144,7 @@ internal sealed class ViewModelAnimator
 		nextCue = 0;
 		speed = duration > 0 && clip is not null ? clip.Duration / duration : 1f;
 		blendTime = blendIn;
-		if ( hasPose && blendIn > 0 ) 
+		if ( hasPose && blendIn > 0 )
 		{
 			basePose.CopyTo( from, 0 );
 			blend = 0;
@@ -181,9 +183,6 @@ internal sealed class ViewModelAnimator
 		else
 			Play( State.Reload, empty ? record.Arms.ReloadEmpty : record.Arms.ReloadPartial, empty ? record.Gun.ReloadEmpty : record.Gun.ReloadPartial, false, duration, 0.15f );
 	}
-
-	/// <summary>How long the enter clip of a round-by-round reload runs before the first round.</summary>
-	public static float EnterTime( GunRecord r ) => r.Arms.Enter != 0 && Clip( r.Arms.Enter ) is { } c ? c.Duration : 0;
 
 	public void ReloadEnded()
 	{

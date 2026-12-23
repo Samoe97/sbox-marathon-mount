@@ -1,5 +1,5 @@
 // jets: flies each robot named in out/jets.txt upwards and photographs its jets. Lines: kind view-yaw distance(in) sideways(m/s) [clip seconds]. Pictures: out/jet_NN.png
-var o = "C:/Users/samoe/Documents/Code/s&box/mounts/marathon/tools/out/"; var scene = Game.ActiveScene; var said = new System.Text.StringBuilder(); int n = 0; var seen = new HashSet<string>(); var bmp = new Bitmap( 700, 800 );
+var o = "@MOUNT@/tools/out/"; var scene = Game.ActiveScene; var said = new System.Text.StringBuilder(); int n = 0; var seen = new HashSet<string>(); var bmp = new Bitmap( 700, 800 );
 foreach ( var line in System.IO.File.ReadAllText( o + "jets.txt" ).Trim().Split( '\n' ) )
 {
 	var p = line.Trim().Split( ' ' ); float F( int i ) => float.Parse( p[i], System.Globalization.CultureInfo.InvariantCulture );

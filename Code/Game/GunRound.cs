@@ -20,6 +20,7 @@ public sealed class GunRound : Component
 	internal bool Grenade;
 
 	readonly List<(Vector3 At, float When)> path = [];
+	readonly List<Vector3> trail = [];
 	GlowDrawing drawing;
 	Vector3 offset;
 	float age, gone;
@@ -89,8 +90,10 @@ public sealed class GunRound : Component
 		if ( Grenade )
 		{
 			path.Add( (at, age) );
-			path.RemoveAll( p => age - p.When > 0.25f );
-			drawing.Tail( path.Select( p => p.At ).ToArray(), 0.25f * Metre, Flight.Glow, 2, age );
+			while ( age - path[0].When > 0.25f ) path.RemoveAt( 0 );
+			trail.Clear();
+			foreach ( var (point, _) in path ) trail.Add( point );
+			drawing.Tail( trail, 0.25f * Metre, Flight.Glow, 2, age );
 			drawing.Glow( at, 0.5f * Metre, Flight.Glow, 6, age );
 		}
 		else

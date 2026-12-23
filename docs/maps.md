@@ -132,5 +132,9 @@ level, open ground next to the game's own crates and containers.
 
 ## Not there yet
 
+**Pictures in the map picker** are the game's own, from its zone screen (`MapKind.Picture`, shown by `MapSceneLoader.Thumbnail`). Tag `80A84117`
+lists six groups of them (class `80805335`, then `80805350`, which names the textures): Cryo Archive, Dire Marsh, Dire Marsh at night, Outpost,
+Perimeter and Sanctuary, two or three places each. The groups have no names; they were told apart by the buildings in them.
+
 See [status.md](status.md) for what is open and untested. Not built: doors, containers and other placed entities; the game's own cloud sheets, nebulae and rings.
 Large rocks are blurry close up, because a whole one gets a single small baked texture.

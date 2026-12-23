@@ -1,5 +1,5 @@
 // window-shot.cs : puts the player's own eye at out/window-shot.txt (x y z yaw pitch, metres) and holds it there for 6 s, for a picture of the real window (sbox-cli --call ui_screenshot)
-var a = System.IO.File.ReadAllText( "C:/Users/samoe/Documents/Code/s&box/mounts/marathon/tools/out/window-shot.txt" ).Trim().Split( ' ' ).Select( x => float.Parse( x, System.Globalization.CultureInfo.InvariantCulture ) ).ToArray();
+var a = System.IO.File.ReadAllText( "@MOUNT@/tools/out/window-shot.txt" ).Trim().Split( ' ' ).Select( x => float.Parse( x, System.Globalization.CultureInfo.InvariantCulture ) ).ToArray();
 var scene = Game.ActiveScene; var p = new Vector3( a[0], a[1], a[2] ) * 39.37f; var ply = scene.GetAllComponents<PlayerController>().First(); var until = RealTime.Now + 4.5f;
 System.IDisposable h = null; h = scene.AddHook( GameObjectSystem.Stage.StartUpdate, -10000, () => { if ( RealTime.Now > until ) { h?.Dispose(); return; } ply.WorldPosition = p - Vector3.Up * 64; ply.EyeAngles = new Angles( a[4], a[3], 0 ); if ( ply.Body.IsValid() ) ply.Body.Velocity = 0; }, "mt", "windowshot" );
 await Task.Delay( 2500 ); var t = scene.Camera.GetComponent<Tonemapping>(); return $"held; tone {t?.Mode} {t?.MinimumExposure}-{t?.MaximumExposure}, effects on camera {string.Join( ",", scene.Camera.GetComponents<Component>().Select( c => c.GetType().Name ) )}";

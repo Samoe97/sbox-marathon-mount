@@ -1,4 +1,3 @@
-using System.Threading.Tasks;
 using Marathon.Tiger;
 
 namespace Marathon.Audio;
@@ -51,8 +50,6 @@ public static class MarathonAudio
 			}
 		}
 	}
-
-	public static bool HasEvent( string name ) => Events.ContainsKey( EventId( name ) );
 
 	/// <summary>The WEM tags of an event's random variations (empty if unknown).</summary>
 	public static uint[] Variations( uint eventId )
@@ -133,12 +130,12 @@ public static class MarathonAudio
 		var files = new Dictionary<uint, uint>();
 		try
 		{
-			if ( mount.TagKind( soundTag - 1 ) is (26, 6) ) bank = SoundBank.Read( mount.ReadTag( soundTag - 1 ) );
+			if ( mount.TagKind( soundTag - 1 ) is (26, 6 ) ) bank = SoundBank.Read( mount.ReadTag( soundTag - 1 ) );
 			var d = mount.ReadTag( soundTag );
 			for ( int o = 0x10; d is not null && o + 4 <= d.Length; o += 4 )
 			{
 				uint v = BitConverter.ToUInt32( d, o );
-				if ( v < 0x80800000 || mount.TagKind( v ) is not (26, 7) ) continue;
+				if ( v < 0x80800000 || mount.TagKind( v ) is not (26, 7 ) ) continue;
 				var (package, index) = TigerPackage.SplitTagHash( v );
 				files[mount.Packages[package].Entries[index].Reference] = v;
 			}

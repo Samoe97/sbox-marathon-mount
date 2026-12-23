@@ -31,7 +31,7 @@ internal sealed class EnemyPrefabLoader( EnemyKind kind ) : ResourceLoader<Marat
 			root.Tags.Add( "npc" );
 
 			// Sized from the skeleton: armour and capes stick out further than the body does.
-			float tall = MathF.Max( Highest( rig ), 0.5f ) * Metre * kind.Size, wide = Width( tall );
+			float tall = MathF.Max( Highest( rig ), 0.5f ) * Metre * kind.Size, wide = Width;
 
 			var agent = root.Components.Create<NavMeshAgent>();
 			agent.Height = tall;
@@ -143,7 +143,7 @@ internal sealed class EnemyPrefabLoader( EnemyKind kind ) : ResourceLoader<Marat
 		return prefab;
 	}
 
-	float Width( float tall ) => kind.Role switch
+	float Width => kind.Role switch
 	{
 		EnemyRole.Queen => 60,
 		EnemyRole.Praetorian => 34,

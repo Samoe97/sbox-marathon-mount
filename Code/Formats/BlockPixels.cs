@@ -1,5 +1,3 @@
-using System;
-
 namespace Marathon.Formats;
 
 /// <summary>Decodes one mip of a texture to floats (RGBA, sRGB formats made linear), for running the game's shaders on it.</summary>
@@ -59,7 +57,7 @@ public static class BlockPixels
 	{
 		int c0 = b[0] | b[1] << 8, c1 = b[2] | b[3] << 8;
 		Span<int> p = stackalloc int[16];
-		void Set( Span<int> p, int i, int c )
+		static void Set( Span<int> p, int i, int c )
 		{
 			int r = c >> 11, g = c >> 5 & 63, bl = c & 31;
 			p[i * 4] = r << 3 | r >> 2; p[i * 4 + 1] = g << 2 | g >> 4; p[i * 4 + 2] = bl << 3 | bl >> 2; p[i * 4 + 3] = 255;

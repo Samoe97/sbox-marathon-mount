@@ -11,4 +11,4 @@ foreach ( var (name, where) in new[] { ("floor", new Vector3( 0, 0, 0 )), ("ceil
 	var mid = at + where + Vector3.Up * (name == "floor" ? 20 : 170); var bar = Box( "mark", where + new Vector3( 60, 0, name == "floor" ? 30 : 160 ), new Vector3( 60, 3, 3 ), Color.Red, false );
 	foreach ( var (yaw, pitch, side) in new[] { (90f, 5f, 0), (180f, 5f, 1), (130f, 30f, 2) } ) { var go = new GameObject( true, "cam" ); var c = go.AddComponent<CameraComponent>(); c.IsMainCamera = false; c.FieldOfView = 45; c.ZFar = 4000; var r = Rotation.From( pitch, yaw, 0 ); go.WorldPosition = mid - r.Forward * 200; go.WorldRotation = r; var bm = new Bitmap( 500, 500 ); c.RenderToBitmap( bm ); sheet.DrawBitmap( bm, new Rect( side * 500, n * 500, 498, 498 ) ); go.Destroy(); } bar.Destroy(); n++;
 }
-System.IO.File.WriteAllBytes( "C:/Users/samoe/Documents/Code/s&box/mounts/marathon/tools/out/turret.png", sheet.ToPng() ); return string.Join( "\n", o );
+System.IO.File.WriteAllBytes( "@MOUNT@/tools/out/turret.png", sheet.ToPng() ); return string.Join( "\n", o );

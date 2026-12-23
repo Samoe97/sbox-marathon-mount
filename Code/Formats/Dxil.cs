@@ -1,7 +1,3 @@
-using System;
-using System.Collections.Generic;
-using System.IO;
-
 namespace Marathon.Formats;
 
 /// <summary>
@@ -73,7 +69,7 @@ public sealed class Dxil
 		while ( shader.Blocks.Count == 0 )
 		{
 			if ( shader.Fixed( 2 ) != 1 ) throw new InvalidDataException( "unexpected bitcode" );
-			shader.ReadBlock( -1 );
+			shader.ReadBlock();
 		}
 		return shader;
 	}
@@ -106,7 +102,7 @@ public sealed class Dxil
 	void Align() => _bit = _bit + 31 & ~31L;
 
 	/// <summary>Reads a block whose entry marker was just read.</summary>
-	void ReadBlock( int parent )
+	void ReadBlock()
 	{
 		int id = (int)Vbr( 8 ), width = (int)Vbr( 4 );
 		Align();
@@ -114,7 +110,6 @@ public sealed class Dxil
 		// 0 abbreviations, 8 module, 11 constants, 12 function, 17 types.
 		if ( id is not (0 or 8 or 11 or 12 or 17) ) { _bit = end; return; }
 
-		int firstLocal = Values.Count;
 		if ( id == 12 ) BeginFunction();
 
 		var abbreviations = new List<Abbreviation>( _blockInfo.GetValueOrDefault( id ) ?? [] );
@@ -124,7 +119,7 @@ public sealed class Dxil
 		{
 			int code = (int)Fixed( width );
 			if ( code == 0 ) { Align(); break; }
-			if ( code == 1 ) { ReadBlock( id ); continue; }
+			if ( code == 1 ) { ReadBlock(); continue; }
 			if ( code == 2 )
 			{
 				var a = ReadAbbreviation();

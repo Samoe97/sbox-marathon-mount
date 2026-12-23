@@ -16,7 +16,7 @@ while ( Time.Now - t0 < 14 )
 	if ( t > 11 && !killed ) { killed = true; ((Component.IDamageable)made[0]).OnDamage( new DamageInfo { Damage = 99999, Attacker = player, Weapon = player, Position = made[0].WorldPosition, Origin = player.WorldPosition } ); }
 	foreach ( var e in made ) if ( e.IsValid() && e.Body.IsValid() && e.Body.Action is 0x80A62E78 or 0x80A62EAD or 0x80A62EFD or 0x80A62EDA or 0x80A62FB6 or 0x80A62F24 ) { dodgeBurn = MathF.Max( dodgeBurn, e.Body.JetsBurning ); dodges++; }
 	if ( t >= next ) { next += t < 3 ? 0.25f : 1f; o.Add( $"{t:0.0} " + string.Join( " | ", made.Select( e => !e.IsValid() || !e.Body.IsValid() ? "gone" : $"{e.Kind} z{e.WorldPosition.z - at.z:0} air{(e.Body.Airborne ? 1 : 0)} act{e.Body.Action:X} jets {e.Body.JetsBurning:0.00}" ) ) ); }
-	if ( !shot && t > 0.55f ) { shot = true; cg.WorldRotation = Rotation.LookAt( made[0].WorldPosition.WithY( 0 ) + Vector3.Up * 30 - cg.WorldPosition ); cam.RenderToBitmap( bmp ); System.IO.File.WriteAllBytes( "C:/Users/samoe/Documents/Code/s&box/mounts/marathon/tools/out/jets_play.png", bmp.ToPng() ); }
+	if ( !shot && t > 0.55f ) { shot = true; cg.WorldRotation = Rotation.LookAt( made[0].WorldPosition.WithY( 0 ) + Vector3.Up * 30 - cg.WorldPosition ); cam.RenderToBitmap( bmp ); System.IO.File.WriteAllBytes( "@MOUNT@/tools/out/jets_play.png", bmp.ToPng() ); }
 	await GameTask.DelayRealtime( 1 );
 }
 foreach ( var e in made ) if ( e.IsValid() ) e.GameObject.Destroy(); cg.Destroy(); floor.Destroy();

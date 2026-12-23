@@ -1,5 +1,5 @@
 // looks-shot: every look of the guns named in out/looks.txt (one name per line), one row per gun; picture out/looks.png
-const string T = "C:/Users/samoe/Documents/Code/s&box/mounts/marathon/tools/out/"; int W = 230, H = 120;
+const string T = "@MOUNT@/tools/out/"; int W = 230, H = 120;
 var gear = System.IO.File.ReadLines( T + "gear.txt" ).ToDictionary( x => x[..8], x => x[9..] ); var rows = System.IO.File.ReadLines( T + "looks.txt" ).Where( x => x.Length > 1 ).ToArray();
 var all = System.Text.RegularExpressions.Regex.Matches( System.IO.File.ReadAllText( T + "../../Code/Resources/WeaponCatalog.cs" ), "\\[0x([0-9a-f]{8})\\] = new\\( \"([^\"]+)\", (\\d+) \\)" ).Select( m => (H: m.Groups[1].Value, N: m.Groups[2].Value, V: int.Parse( m.Groups[3].Value )) ).ToArray();
 var shots = new List<(GameObject G, Model M, int X, int Y)>(); int most = 0;

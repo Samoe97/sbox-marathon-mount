@@ -9,4 +9,4 @@ foreach ( var (damage, shot) in new[] { (4f, 0), (5000f, 1) } )
 	foreach ( var e in all.Where( x => x.IsValid() ) ) { int was = Bursts(); float hp = e.Health; var to = e.WorldPosition + Vector3.Up * 45; (e as Component.IDamageable).OnDamage( new DamageInfo( damage, ply, ply ) { Origin = at, Position = to + (at - to).Normal * 10 } ); await Task.Delay( 5 ); o.Add( $"{e.GameObject.Name} {damage}: health {hp} -> {e.Health}, bursts {was} -> {Bursts()}" ); }
 	await Task.Delay( 30 ); cam.RenderToBitmap( bmp ); sheet.DrawBitmap( bmp, new Rect( shot * 800, 0, 800, 450 ) );
 }
-System.IO.File.WriteAllBytes( "C:/Users/samoe/Documents/Code/s&box/mounts/marathon/tools/out/hits-view.png", sheet.ToPng() ); return string.Join( "\n", o );
+System.IO.File.WriteAllBytes( "@MOUNT@/tools/out/hits-view.png", sheet.ToPng() ); return string.Join( "\n", o );

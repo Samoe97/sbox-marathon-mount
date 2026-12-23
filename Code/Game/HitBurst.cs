@@ -67,11 +67,11 @@ public sealed class HitBurst : Component
 		var random = System.Random.Shared;
 		int count = (kind, death) switch
 		{
-			(HitKind.Metal, true) => 22,
-			(HitKind.Metal, false) => 6,
-			(HitKind.Shield, true) => 16,
-			(HitKind.Shield, false) => 3,
-			(_, true) => 9,
+			(HitKind.Metal, true ) => 22,
+			(HitKind.Metal, false ) => 6,
+			(HitKind.Shield, true ) => 16,
+			(HitKind.Shield, false ) => 3,
+			(_, true ) => 9,
 			_ => 3,
 		};
 		float speed = kind is HitKind.Metal ? death ? 7 : 5 : kind is HitKind.Shield ? death ? 3 : 1 : death ? 4.5f : 2.6f;

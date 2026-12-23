@@ -1,49 +1,74 @@
 # Marathon mount for s&box
 
-Reads Marathon (Steam app 3065800) from the player's own install and offers its weapons, characters and props in s&box. No game files are shipped, copied or changed: everything is read from `packages/*.pkg` while s&box runs.
+Play with Marathon's weapons, enemies, characters, props and maps in [s&box](https://sbox.game), read straight from your own copy of the game.
 
-## What works
+**You need** s&box and [Marathon](https://store.steampowered.com/app/3065800), both installed through Steam. No game files are included, copied or changed.
 
-- **31 playable weapons** with the game's own models, attachments, dyes, hands, animations (idle, ready, fire, reloads, sprint, jump, land, walk, crouch, aim), sounds, crosshairs and sight reticles. Stats are the published ones. Rounds fly at the game's own speeds, and the Biotoxic Disinjector has its beam and its grenade (aim button).
-- **21 enemies**, the robots in the game's three ranks, that patrol, notice you and fight, with the game's bodies, clips, faces and looks (`docs/enemies.md` says what is the game's and what is ours).
-- **162 runners**: the nine player shells and their skins, as NPCs sorted by shell.
-- **Characters:** 379 skinned models are listed as plain models.
-- **Props:** about 2,270 are listed, coloured by the game's own shaders.
+## Install
 
-- **Maps (in progress):** Perimeter, Dire Marsh, Outpost, Sanctuary and Cryo Archive are listed in the map picker. How much of a map is there at once goes by the computer's memory; the console variable `marathon_map_quality` (1 performance, 2 low, 3 medium, 4 high, 0 by itself) overrides it from the next map on. s&box is best restarted before changing from one to another. **Where things stand and what is next: [docs/status.md](docs/status.md).**
+1. Close s&box.
+2. Download `marathon-mount-….zip` from [Releases](https://github.com/Samoe97/sbox-marathon-mount/releases/latest) and extract it.
+3. Double-click **`Install.bat`**. It finds s&box by itself, on any drive.
 
-## Install in the normal game
+If Windows shows "Windows protected your PC", choose *More info*, then *Run anyway*. It does that for scripts from the internet.
 
-Close s&box, then run this from this folder (`-Uninstall` takes it out again):
+**To update,** do the same with the newer zip. **To remove it,** double-click `Uninstall.bat`.
 
-```powershell
-powershell -ExecutionPolicy Bypass -File .\install.ps1
-```
+<details>
+<summary>Install by hand</summary>
 
-It copies `build/Marathon` into s&box's `mounts` folder.
+Copy the `Marathon` folder from the zip into s&box's `mounts` folder, usually `C:\Program Files (x86)\Steam\steamapps\common\sbox\mounts`. To remove the mount, delete that folder.
+</details>
 
-The first start after installing, or after a game update, searches every package (about 6 s). Later starts take about 0.1 s. A prop's colours are worked out the first time it is loaded (0.3 to 1 s for each new material) and then kept.
+## Use
 
-## Known gaps
+Start **Sandbox** in s&box and open the spawn menu (Q). Choose **Marathon** under weapons, NPCs or props.
 
-- **Guessed gun values:** mainly the damage added by charging, overheating, and the Disinjector grenade's damage and fuse (list in `docs/weapon-tuning.md`).
-- **Guessed enemy values:** loadouts, timings, and the anomalies' health (`docs/enemies.md`).
-- **Not built:** audio filters and reverb.
-- **Three materials** have shaders the mount can't run and use a plain fallback.
-- **Outland:** the end of its stock shows along the bottom of the screen just before the scope view.
-- **Game updates** can move tags. Everything found by number (`GunRecords`, `GunSounds`, `GunRigOrder`, `WeaponCatalog`) would then need finding again.
+To play a **map**, choose it in the map picker when you start a game.
 
-## Where things are
+The first start after installing, or after a Marathon update, takes some seconds longer. Things also load slower the first time you see them, maps above all.
+
+## What's in it
+
+- **31 weapons** with the game's own models, animations, sounds, crosshairs and sights.
+- **21 enemies** that patrol, notice you and fight, the robots in three ranks.
+- **162 runners:** the nine shells and their skins, as NPCs.
+- **5 maps:** Perimeter, Dire Marsh, Outpost, Sanctuary and Cryo Archive.
+- **About 2,270 props.**
+
+## If something is wrong
+
+| Problem | Try |
+|---|---|
+| Marathon isn't in the spawn menu | Check that Marathon is installed through Steam on this computer, then restart s&box |
+| `Install.bat` can't find s&box | Start s&box once. If that doesn't help, install by hand (above) |
+| Maps stutter or run out of memory | Enter `marathon_map_quality 1` in the console, then load the map again. 1 is lightest, 4 is best looking, 0 chooses for your computer |
+| s&box crashes after several maps | Restart s&box after every few maps. This is a known problem |
+| Things are missing or broken after a Marathon update | The mount probably needs an update too: look for a new release |
+
+For anything else, open an [issue](https://github.com/Samoe97/sbox-marathon-mount/issues) and attach `logs\sbox.log` from the s&box folder. Look through it first: it can hold your Windows user name.
+
+**Known gaps:** multiplayer hasn't been tested. Some gun and enemy numbers are guesses, as they aren't in the game's files. More in [docs/status.md](docs/status.md).
+
+## For developers
+
+Start with [docs/status.md](docs/status.md) and [docs/testing.md](docs/testing.md). The other pages in `docs` describe the game's formats. `Install.bat` also works from a clone: it installs `build/Marathon`.
 
 | Folder | Holds |
 |---|---|
 | `Code/Tiger` | packages: AES, Kraken, entries, block cache |
 | `Code/Formats` | game formats: meshes, textures, skeletons, clips, markers, bone order |
-| `Code/Resources` | loaders for models, bodies, materials and weapon prefabs, and the weapon tables |
-| `Code/Game` | the weapons (view model, rigs, sights, reticles) and the enemies |
+| `Code/Resources` | loaders for models, bodies, materials, maps and prefabs, and the tables of weapons and enemies |
+| `Code/Game` | weapons (view model, rigs, sights, reticles), enemies and maps |
 | `Code/Audio` | Wwise banks and Vorbis |
 | `Assets/shaders` | the mount's shaders |
-| `docs` | `status` (start here), and format notes: `maps`, `packages-and-loading`, `materials`, `effects`, `weapon-tuning`, `enemies`, `animation-format`, `reticles`, `audio-format` |
-| `tools` | scripts for testing in the editor (`docs/testing.md`) |
+| `build/Marathon` | the built mount |
+| `tools` | scripts for testing in the editor, and `release.sh`, which makes the zip |
 
-`Code/Tiger/Kraken.cs` is a port of GPL-3.0 code, so publishing the mount means publishing its source under GPL-3.0.
+Game updates can move tags. Everything found by number (`GunRecords`, `GunSounds`, `GunRigOrder`, `WeaponCatalog`, `EnemyCatalog`, `MapCatalog`) would then need finding again.
+
+## Licence
+
+[GPL-3.0 or later](LICENSE). It contains a port of [ooz](https://github.com/powzix/ooz) and parts of [ww2ogg](https://github.com/hcs64/ww2ogg): see [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
+
+Marathon is a trademark of Bungie, Inc. This is a fan project, not made, endorsed or supported by Bungie, Sony Interactive Entertainment or Facepunch Studios.

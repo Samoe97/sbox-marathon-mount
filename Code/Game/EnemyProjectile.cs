@@ -72,7 +72,16 @@ public sealed class EnemyProjectile : Component
 			if ( scene.Trace.Ray( at + Vector3.Up * 8, middle ).IgnoreGameObjectHierarchy( c.GameObject.Root ).IgnoreGameObjectHierarchy( weapon ).WithoutTags( "npc", "player" ).Run().Hit ) continue;
 			float share = 1 - Math.Clamp( middle.Distance( at ) / radius, 0, 1 ) * 0.7f;
 			// Not marked as an explosion: Sandbox throws players across the map for those.
-			hurt.OnDamage( new DamageInfo { Damage = damage * share, Attacker = attacker, Weapon = weapon, Origin = at, Position = middle, Impulse = (middle - at).Normal * damage * share * 40, Tags = new TagSet { MarathonEnemy.BlastTag } } );
+			hurt.OnDamage( new DamageInfo
+			{
+				Damage = damage * share,
+				Attacker = attacker,
+				Weapon = weapon,
+				Origin = at,
+				Position = middle,
+				Impulse = (middle - at).Normal * damage * share * 40,
+				Tags = new TagSet { MarathonEnemy.BlastTag },
+			} );
 		}
 	}
 }

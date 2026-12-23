@@ -4,7 +4,7 @@ var inv = scene.GetAllComponents<BaseInventoryComponent>().First(); bool fire = 
 Action feed = () => { if ( fire ) Input.SetAction( "attack1", true ); if ( aim ) Input.SetAction( "attack2", true ); };
 Action watch = () => { if ( w is null || !w.IsValid() ) return; if ( w.Clip1 < last ) log.Add( $"{Time.Now - t0:0.00}{(last - w.Clip1 > 1 ? $"(-{last - w.Clip1})" : "")}" ); last = w.Clip1; if ( w.Owner.IsValid() ) kick = Math.Min( kick, w.Owner.EyeAngles.pitch ); };
 using var h1 = scene.AddHook( GameObjectSystem.Stage.StartUpdate, -10000, feed, "mt", "in" ); using var h3 = scene.AddHook( GameObjectSystem.Stage.StartFixedUpdate, -10000, feed, "mt", "inf" ); using var h2 = scene.AddHook( GameObjectSystem.Stage.FinishUpdate, 10000, watch, "mt", "out" );
-var guns = System.IO.File.ReadAllLines( "C:/Users/samoe/Documents/Code/s&box/mounts/marathon/tools/guns.txt" ).Select( l => l.Trim().Split( '|' ) );
+var guns = System.IO.File.ReadAllLines( "@MOUNT@/tools/guns.txt" ).Select( l => l.Trim().Split( '|' ) );
 foreach ( var name in new[] { "V75 Scar", "V22 Volt Thrower", "Conquest LMG", "V11 Punch", "V66 Lookout", "V85 Circuit Breaker", "V00 Zeus RG", "V99 Channel Rifle", "D54 Battle Pistol", "BRRT SMG", "M77 Assault Rifle" } )
 {
 	var a = guns.First( g => g[0] == name ); w = null; foreach ( var i in inv.Items.ToArray() ) i.GameObject.Destroy(); await Task.Delay( 60 );

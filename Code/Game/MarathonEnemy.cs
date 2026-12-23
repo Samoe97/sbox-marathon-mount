@@ -1,5 +1,4 @@
 using Sandbox.Npcs;
-using Sandbox.Npcs.Layers;
 
 namespace Marathon.Game;
 
@@ -92,7 +91,8 @@ public sealed class MarathonEnemy : BaseNpc
 		// It never walks, and the walking agent would pull it back to the ground it knows.
 		if ( GetComponent<NavMeshAgent>() is { } agent ) agent.Enabled = false;
 		WorldRotation = Rotation.FromYaw( WorldRotation.Yaw() );
-		SceneTraceResult Look( float from, float to ) => Scene.Trace.Ray( WorldPosition + Vector3.Up * from, WorldPosition + Vector3.Up * to ).IgnoreGameObjectHierarchy( GameObject ).WithoutTags( "npc", "player", "trigger" ).Run();
+		SceneTraceResult Look( float from, float to ) => Scene.Trace.Ray( WorldPosition + Vector3.Up * from, WorldPosition + Vector3.Up * to )
+			.IgnoreGameObjectHierarchy( GameObject ).WithoutTags( "npc", "player", "trigger" ).Run();
 		foreach ( float from in new[] { 12f, -6f } )
 		{
 			if ( Look( from, -60 * Metre ) is not { Hit: true, StartedSolid: false } floor ) continue;
@@ -240,10 +240,10 @@ public sealed class MarathonEnemy : BaseNpc
 			case EnemyRole.Husk: Chaser( dt, 14, 1.9f, 35 ); break;
 			case EnemyRole.Praetorian: Chaser( dt, 22, 3.6f, 80 ); break;
 			case EnemyRole.Queen: Queen( dt ); break;
-			case EnemyRole.Tick: Tick( dt ); break;
+			case EnemyRole.Tick: Tick(); break;
 			case EnemyRole.Compiler: Compiler( dt ); break;
 			case EnemyRole.Drone: Watch( dt ); break;
-			case EnemyRole.Turret: Face( target.WorldPosition, dt ); Shoot( dt ); break;
+			case EnemyRole.Turret: Face( target.WorldPosition, dt ); Shoot(); break;
 		}
 	}
 
@@ -292,7 +292,7 @@ public sealed class MarathonEnemy : BaseNpc
 		Evade();
 		if ( MeleeReach( 2.2f, 35 ) ) return;
 		Face( target.WorldPosition, dt );
-		Shoot( dt );
+		Shoot();
 	}
 
 	/// <summary>Steps aside, with the game's own dodge, when hit.</summary>
@@ -321,12 +321,20 @@ public sealed class MarathonEnemy : BaseNpc
 		Invoke( time * 0.4f, () =>
 		{
 			if ( dying || !struck.IsValid() || struck.WorldPosition.Distance( WorldPosition ) > metres * 1.3f * Info.Size * Metre ) return;
-			Living( struck )?.OnDamage( new DamageInfo { Damage = damage, Attacker = GameObject, Weapon = GameObject, Origin = Eye, Position = struck.WorldPosition + Vector3.Up * 45, Impulse = WorldRotation.Forward * damage * 60 } );
+			Living( struck )?.OnDamage( new DamageInfo
+			{
+				Damage = damage,
+				Attacker = GameObject,
+				Weapon = GameObject,
+				Origin = Eye,
+				Position = struck.WorldPosition + Vector3.Up * 45,
+				Impulse = WorldRotation.Forward * damage * 60,
+			} );
 		} );
 		return true;
 	}
 
-	void Shoot( float dt )
+	void Shoot()
 	{
 		if ( Stats is null ) return;
 		Aiming = sinceSeen < 4;
@@ -392,10 +400,23 @@ public sealed class MarathonEnemy : BaseNpc
 	/// <summary>Far off, still, with a laser on you before the shot.</summary>
 	void Scout( float dt )
 	{
-		if ( spot is null || nextSpot && !Charging || Range < 12 && nextEvade ) { spot = FindSpot( target.WorldPosition, 35, 80, true, squadPlace % 2 == 0 ? 25 : -25, 14 ) ?? FindSpot( target.WorldPosition, 18, 40, true ); nextSpot = System.Random.Shared.Float( 9, 15 ); nextEvade = 6; }
+		if ( spot is null || nextSpot && !Charging || Range < 12 && nextEvade )
+		{
+			spot = FindSpot( target.WorldPosition, 35, 80, true, squadPlace % 2 == 0 ? 25 : -25, 14 ) ?? FindSpot( target.WorldPosition, 18, 40, true );
+			nextSpot = System.Random.Shared.Float( 9, 15 );
+			nextEvade = 6;
+		}
 		bool there = spot is not { } at || WorldPosition.Distance( at ) < 40;
 		if ( MeleeReach( 2.2f, 35 ) ) { StopCharge(); return; }
-		if ( !there && !(visible && Range > 25 && Charging) ) { StopCharge(); Go( spot.Value, visible && Range > 15 ? RunPace : SprintPace, visible ); if ( !visible ) return; Aiming = true; Face( target.WorldPosition, dt ); return; }
+		if ( !there && !(visible && Range > 25 && Charging) )
+		{
+			StopCharge();
+			Go( spot.Value, visible && Range > 15 ? RunPace : SprintPace, visible );
+			if ( !visible ) return;
+			Aiming = true;
+			Face( target.WorldPosition, dt );
+			return;
+		}
 		Hold();
 		Face( target.WorldPosition, dt );
 		Aiming = true;
@@ -515,8 +536,10 @@ public sealed class MarathonEnemy : BaseNpc
 		Alert( target );
 	}
 
+	static bool IsBlast( DamageInfo hit ) => hit.Tags is { } tags && (tags.Has( BlastTag ) || tags.Has( "explosion" ));
+
 	/// <summary>Scuttles straight at whatever comes near and blows itself up.</summary>
-	void Tick( float dt )
+	void Tick()
 	{
 		if ( Range < 1.8f ) { Kill(); return; }
 		Go( visible ? target.WorldPosition : lastKnown, RunPace, false, 20 );
@@ -564,7 +587,8 @@ public sealed class MarathonEnemy : BaseNpc
 	{
 		base.OnDamaging( e );
 		Struck( e.DamageInfo );
-		if ( e.Instigator is { } by && by.Components.Get<MarathonEnemy>( FindMode.EnabledInSelf | FindMode.InAncestors ) is { } mate && mate.Faction == Faction && mate != this ) { e.AcceptedDamage = 0; return; }
+		var mate = e.Instigator?.Components.Get<MarathonEnemy>( FindMode.EnabledInSelf | FindMode.InAncestors );
+		if ( mate is not null && mate.Faction == Faction && mate != this ) { e.AcceptedDamage = 0; return; }
 		if ( BarrierUp && Blocks( e.DamageInfo ) is var share and > 0 ) { HurtBarrier( e, share ); return; }
 		float soaked = MathF.Min( Shield, e.AcceptedDamage );
 		Shield -= soaked;
@@ -581,7 +605,7 @@ public sealed class MarathonEnemy : BaseNpc
 	/// </summary>
 	void Struck( DamageInfo hit )
 	{
-		if ( hit.IsExplosion || hit.Tags?.Has( BlastTag ) == true || hit.Position == default || hit.Attacker == GameObject ) return;
+		if ( IsBlast( hit ) || hit.Position == default || hit.Attacker == GameObject ) return;
 		// A shotgun's pellets all land at once; a few of them are enough.
 		if ( _nextStruck ) _struck = 0;
 		if ( _struck++ >= 4 ) return;
@@ -610,7 +634,7 @@ public sealed class MarathonEnemy : BaseNpc
 		if ( Struck( WeakPointTag ) ) return WeakPointDamage;
 		if ( Struck( BarrierTag ) ) return 1;
 		// A blast strikes no part in particular: the barrier takes the ones that go off in front of it.
-		if ( !hit.IsExplosion && !Struck( BlastTag ) || !BarrierBox.IsValid() ) return 0;
+		if ( !IsBlast( hit ) || !BarrierBox.IsValid() ) return 0;
 		return (hit.Origin - BarrierBox.WorldPosition).Dot( WorldRotation.Forward ) > 0 ? 1 : 0;
 
 		bool Struck( string tag ) => hit.Tags?.Has( tag ) == true || hit.Hitbox?.Tags?.Has( tag ) == true;
