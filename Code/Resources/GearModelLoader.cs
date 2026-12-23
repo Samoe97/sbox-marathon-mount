@@ -22,6 +22,7 @@ internal sealed class GearModelLoader( uint tagHash ) : ResourceLoader<MarathonM
 		var builder = Model.Builder.WithName( Path );
 		var materials = new Dictionary<(uint Hash, int Paint), Material>();
 		var owned = mount.OwnedMaterials( tagHash );
+		mount.PrepareModels( (tagHash, 0, 0, null) );
 		var solid = new List<Vector3>();
 
 		foreach ( var mesh in model.Meshes )
@@ -41,14 +42,15 @@ internal sealed class GearModelLoader( uint tagHash ) : ResourceLoader<MarathonM
 			var ib = mount.ReadTagData( mesh.IndexBuffer );
 			bool wide = BufferHeader.Is32Bit( ibHeader );
 
-			int vertexCount = vb0.Length / 24;
-
+			var all = ReadVertices( model, vb0, uvs );
+			int vertexCount = all.Length;
+			var remap = new int[vertexCount];
 
 			foreach ( var part in mesh.Parts )
 			{
 				if ( !part.IsDrawn && !part.IsOverlay ) continue;
 				var hash = owned.Of( part );
-				foreach ( var (paint, triangles) in mount.ByPaint( hash, part.IsOverlay, Triangles( ib, wide, part ), i => i < vertexCount ? ReadVertex( model, vb0, uvs, i ).TexCoord : default ) )
+				foreach ( var (paint, triangles) in mount.ByPaint( hash, part.IsOverlay, Triangles( ib, wide, part ), i => i < vertexCount ? all[i].TexCoord : default ) )
 				{
 					if ( triangles.Count == 0 ) continue;
 					if ( !materials.TryGetValue( (hash, paint), out var material ) )
@@ -56,18 +58,18 @@ internal sealed class GearModelLoader( uint tagHash ) : ResourceLoader<MarathonM
 					if ( material is null ) continue;
 
 					// Pull out only the vertices this part uses.
-					var remap = new Dictionary<int, int>();
+					Array.Fill( remap, -1 );
 					var vertices = new List<GearVertex>();
 					var positions = new List<Vector3>();
 					var indices = new List<int>( triangles.Count );
 					foreach ( var index in triangles )
 					{
 						if ( index >= vertexCount ) { indices.Clear(); break; }
-						if ( !remap.TryGetValue( index, out var local ) )
+						int local = remap[index];
+						if ( local < 0 )
 						{
-							local = vertices.Count;
-							remap[index] = local;
-							var v = ReadVertex( model, vb0, uvs, index );
+							remap[index] = local = vertices.Count;
+							var v = all[index];
 							if ( part.Stage == 2 ) v.Position += v.Normal * MarkingLift;
 							vertices.Add( v );
 							positions.Add( v.Position );
@@ -116,6 +118,13 @@ internal sealed class GearModelLoader( uint tagHash ) : ResourceLoader<MarathonM
 		return hull.Count > 3 ? hull.ToList() : null;
 	}
 
+	internal static GearVertex[] ReadVertices( GearModel model, byte[] vb0, byte[] uvs )
+	{
+		var all = new GearVertex[vb0.Length / 24];
+		for ( int i = 0; i < all.Length; i++ ) all[i] = ReadVertex( model, vb0, uvs, i );
+		return all;
+	}
+
 	internal static GearVertex ReadVertex( GearModel model, byte[] vb0, byte[] uvs, int i )
 	{
 		int o = i * 24;
@@ -154,16 +163,18 @@ internal sealed class GearModelLoader( uint tagHash ) : ResourceLoader<MarathonM
 	}
 
 	/// <summary>Expands a part's index range to a triangle list (strips use 0xFFFF / 0xFFFFFFFF restarts).</summary>
-	internal static List<int> Triangles( byte[] ib, bool wide, GearModel.Part part )
+	internal static List<int> Triangles( byte[] ib, bool wide, GearModel.Part part, int length = -1, List<int> into = null )
 	{
 		int size = wide ? 4 : 2;
-		int count = ib.Length / size;
+		int count = (length < 0 ? ib.Length : length) / size;
 		int start = Math.Clamp( part.IndexStart, 0, count );
 		int end = Math.Clamp( part.IndexStart + part.IndexCount, 0, count );
 		int Index( int k ) => wide ? (int)BitConverter.ToUInt32( ib, k * 4 ) : BitConverter.ToUInt16( ib, k * 2 );
 		bool Restart( int v ) => wide ? v == -1 : v == 0xFFFF;
 
-		var result = new List<int>();
+		var result = into ?? new List<int>();
+		result.Clear();
+		result.EnsureCapacity( Math.Max( 0, part.Primitive == 3 ? end - start : (end - start) * 3 ) );
 		if ( part.Primitive == 3 )
 		{
 			for ( int k = start; k + 2 < end; k += 3 )

@@ -53,7 +53,7 @@ public sealed class EnemyAnimator : Component
 	BoneCollection.Bone[] bones;
 	Gait walk, run, sprint;
 
-	float phase, idleTime, moving, running, sprinting, aiming, fireTime = 99, air, airTime, heldFor, heldTime;
+	float standing, phase, idleTime, moving, running, sprinting, aiming, fireTime = 99, air, airTime, heldFor, heldTime;
 	float actionSpeed = 1, actionIn, actionOut;
 	bool actionHold;
 	Vector2 heading;
@@ -163,6 +163,7 @@ public sealed class EnemyAnimator : Component
 
 		rig.Solve( pose, rot, pos );
 		if ( Action == 0 && aiming > 0.01f ) PointGun();
+		if ( kind.Role == EnemyRole.Turret ) PointEye();
 		Write();
 		Jet( mount, dt );
 		if ( kind.Barrier <= 0 ) return;
@@ -212,7 +213,18 @@ public sealed class EnemyAnimator : Component
 		if ( heading.Length < 0.1f ) heading = new Vector2( 1, 0 );
 
 		idleTime += dt;
-		if ( mount.Clip( clips.Idle ) is { } idle ) rig.Sample( idle, idleTime % MathF.Max( idle.Duration, 0.03f ) * TigerClip.FramesPerSecond, pose );
+		if ( mount.Clip( clips.Stand ) is { } stand )
+		{
+			// It unfolds once and stays that way; everything else is laid over that.
+			standing += dt;
+			rig.Sample( stand, MathF.Min( standing, stand.Duration ) * TigerClip.FramesPerSecond, pose );
+			if ( mount.Clip( clips.Idle ) is { } stir )
+			{
+				rig.Sample( stir, idleTime % MathF.Max( stir.Duration, 0.03f ) * TigerClip.FramesPerSecond, other );
+				pose.Add( other, 1 );
+			}
+		}
+		else if ( mount.Clip( clips.Idle ) is { } idle ) rig.Sample( idle, idleTime % MathF.Max( idle.Duration, 0.03f ) * TigerClip.FramesPerSecond, pose );
 		if ( mount.Clip( clips.Overlay ) is { } over )
 		{
 			rig.Sample( over, idleTime % MathF.Max( over.Duration, 0.03f ) * TigerClip.FramesPerSecond, other );
@@ -315,8 +327,25 @@ public sealed class EnemyAnimator : Component
 		if ( target.HasValue || MathF.Abs( aimYaw ) > 1 ) Grid( mount.Clip( clips.Look ), 1 );
 	}
 
+	/// <summary>
+	/// A runner's grids lie the other way round: five rows from down to up, each of eleven columns from right to left. The
+	/// middle column will do, as the chest is turned to the target afterwards.
+	/// </summary>
+	void RunnerGrid( TigerClip grid, float amount )
+	{
+		float row = Math.Clamp( 2 + aimPitch / 30f, 0, 4 );
+		int r = Math.Min( (int)row, 3 );
+		foreach ( var (y, weight) in new[] { (r, 1 - (row - r)), (r + 1, row - r) } )
+		{
+			if ( weight < 0.01f ) continue;
+			rig.Sample( grid, y * 11 + 5, other );
+			pose.Add( other, weight * amount );
+		}
+	}
+
 	void Grid( TigerClip grid, float amount )
 	{
+		if ( kind.Role == EnemyRole.Runner && grid is { Frames: 55 } ) { RunnerGrid( grid, amount ); return; }
 		if ( grid is null || grid.Frames % 5 != 0 ) return;
 		int rows = grid.Frames / 5, middle = (rows - 1) / 2;
 		float row = Math.Clamp( middle + aimYaw / 45f, 0, rows - 1 );
@@ -335,6 +364,16 @@ public sealed class EnemyAnimator : Component
 		Corner( r, c + 1, (1 - rt) * ct );
 		Corner( r + 1, c, rt * (1 - ct) );
 		Corner( r + 1, c + 1, rt * ct );
+	}
+
+	/// <summary>The turret's middle bone, its gun: the only one that has to look where it shoots.</summary>
+	const int TurretEye = 12;
+
+	void PointEye()
+	{
+		if ( AimAt is not { } at || rig.Count <= TurretEye || kind.Size <= 0 ) return;
+		var to = WorldTransform.PointToLocal( at ) / Scale - pos[TurretEye];
+		if ( to.Length > 0.3f && to.x > 0 ) rot[TurretEye] = Rotation.Slerp( rot[TurretEye], Rotation.LookAt( to.Normal ), aiming );
 	}
 
 	/// <summary>

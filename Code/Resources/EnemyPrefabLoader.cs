@@ -22,6 +22,7 @@ internal sealed class EnemyPrefabLoader( EnemyKind kind ) : ResourceLoader<Marat
 		var builder = new Sandbox.Mounting.PrefabBuilder()
 			.WithName( Path )
 			.WithMetadata( "Title", kind.Name )
+			.WithMetadata( "PreviewModel", kind.ModelPath )
 			.WithMetadata( "Group", kind.Group );
 
 		using ( builder.Scope() )
@@ -59,7 +60,7 @@ internal sealed class EnemyPrefabLoader( EnemyKind kind ) : ResourceLoader<Marat
 			enemy.Health = kind.Health;
 			enemy.MaxHealth = kind.Health;
 			enemy.EyeHeight = tall * (kind.Role == EnemyRole.Turret ? 0.5f : 0.92f) + kind.Hover * Metre;
-			enemy.Faction = kind.Group.Contains( "UESC" ) ? Factions.Enemy : Factions.Monster;
+			enemy.Faction = kind.Role == EnemyRole.Runner ? RunnerCatalog.Faction : kind.Group.Contains( "UESC" ) ? Factions.Enemy : Factions.Monster;
 
 			if ( kind.Role != EnemyRole.Turret && Host.GunLoader( kind.Weapon )?.AddGun( body ) is { } gun )
 			{
@@ -87,8 +88,10 @@ internal sealed class EnemyPrefabLoader( EnemyKind kind ) : ResourceLoader<Marat
 			var solid = new GameObject( root, true, "collider" );
 			solid.Tags.Add( "playercontroller" );
 			var box = solid.Components.Create<BoxCollider>();
-			box.Center = new Vector3( 0, 0, tall / 2 );
-			box.Scale = new Vector3( wide * 2, wide * 2, tall );
+			// The turret's leg is as solid as the rest of it.
+			float height = kind.Role == EnemyRole.Turret ? tall + kind.Hover * Metre : tall;
+			box.Center = new Vector3( 0, 0, height / 2 );
+			box.Scale = new Vector3( wide * 2, wide * 2, height );
 
 			// What bullets hit: the head counts double, as a headshot.
 			enemy.HeadBox = Hitbox( root, "head", root, rig.Head, 0.15f, 0.05f, "head" );

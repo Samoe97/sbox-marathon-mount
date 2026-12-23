@@ -27,7 +27,8 @@ public sealed class DxilRunner
 	}
 
 	/// <summary>Which instructions the wanted outputs need, when each value is last used, and arrays to use again.</summary>
-	public sealed class Plan
+	/// <remarks>The arrays are borrowed until it is disposed, and so are the outputs of a run.</remarks>
+	public sealed class Plan : IDisposable
 	{
 		internal readonly bool[][] Live;
 		internal readonly int[] Last;
@@ -38,7 +39,14 @@ public sealed class DxilRunner
 		internal float[] Take( int count )
 		{
 			if ( Free.TryPop( out var free ) ) return free;
-			var made = new float[count];
+			var made = System.Buffers.ArrayPool<float>.Shared.Rent( count );
+			// Everything goes by the length of the arrays, and the pool's are powers of two.
+			if ( made.Length != count )
+			{
+				System.Buffers.ArrayPool<float>.Shared.Return( made );
+				return new float[count];
+			}
+			Array.Clear( made );
 			_all.Add( made );
 			return made;
 		}
@@ -48,6 +56,13 @@ public sealed class DxilRunner
 		{
 			Free.Clear();
 			foreach ( var array in _all ) Free.Push( array );
+		}
+
+		public void Dispose()
+		{
+			Free.Clear();
+			foreach ( var array in _all ) System.Buffers.ArrayPool<float>.Shared.Return( array );
+			_all.Clear();
 		}
 
 		/// <param name="outputs">The outputs that will be read, as target * 4 + channel.</param>

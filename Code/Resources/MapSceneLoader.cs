@@ -4,7 +4,7 @@ using Sandbox.Mounting;
 namespace Marathon;
 
 /// <summary>
-/// A map as a scene: its light, its sky, places to spawn and a <see cref="Game.MarathonMap"/>, which reads the rest
+/// A map as a scene: its light, its sky and air, places to spawn and a <see cref="Game.MarathonMap"/>, which reads the rest
 /// from the packages once the scene is running. s&amp;box's map picker lists it.
 /// </summary>
 internal sealed class MapSceneLoader( MapKind kind ) : ResourceLoader<MarathonMount>, ITitleProvider
@@ -30,12 +30,28 @@ internal sealed class MapSceneLoader( MapKind kind ) : ResourceLoader<MarathonMo
 			return part;
 		}
 
-		var sky = new JsonObject { ["Id"] = "e05fd285-6edd-4c7b-9b31-8a41a0265c3e", ["Path"] = "materials/skybox/skybox_day_01.vmat" };
+		const float Metre = MapModels.Metre;
+		var look = kind.Look;
+		static string Text( Color c ) => FormattableString.Invariant( $"{c.r},{c.g},{c.b},1" );
+		// The engine's own atmosphere: it takes its light and its sun from the sun below.
+		var sky = JsonValue.Create( "materials/sky/atmosphere_sky.vmat" );
 		var things = new List<JsonObject>
 		{
 			Thing( kind.Title, 0, Rotation.Identity, "world", Part( "Marathon.Game.MarathonMap", ("Map", kind.Id) ) ),
-			Thing( "Sun", 0, Rotation.From( 48, 35, 0 ), "light_directional", Part( "Sandbox.DirectionalLight", ("LightColor", "0.98,0.94,0.86,1"), ("Shadows", true) ) ),
+			Thing( "Sun", 0, Rotation.From( 45, 0, 0 ), "light_directional", Part( "Sandbox.DirectionalLight", ("LightColor", Text( look.Sun )), ("Shadows", true), ("FogStrength", 0.35f) ),
+				Part( "Sandbox.AmbientLight", ("Color", Text( look.Shade )) ) ),
 			Thing( "Sky", 0, Rotation.Identity, "skybox", Part( "Sandbox.SkyBox2D", ("SkyMaterial", sky), ("SkyIndirectLighting", true) ) ),
+			Thing( "Air", 0, Rotation.Identity, "",
+				Part( "Sandbox.GradientFog", ("Color", Text( look.Far )), ("StartDistance", 15 * Metre), ("EndDistance", look.Clear * Metre), ("FalloffExponent", 0.9f), ("Height", 400 * Metre), ("VerticalFalloffExponent", 1f) ),
+				Part( "Sandbox.VolumetricFogVolume", ("Bounds", Json.ToNode( BBox.FromPositionAndSize( 0, 2400 * Metre ) )), ("Color", Text( look.Haze )), ("Strength", look.Thickness), ("FalloffExponent", 1f) ) ),
+			Thing( "Motes", 0, Rotation.Identity, "", Part( "Marathon.Game.MapMotes", ("Map", kind.Id) ) ),
+			// The players' cameras give way to a map with its own tone mapping. Exposure stays put, so that a map is as
+			// bright as it was made: finding its own would undo the night.
+			Thing( "Grade", 0, Rotation.Identity, "",
+				Part( "Sandbox.PostProcessVolume", ("SceneVolume", Json.ToNode( new Sandbox.Volumes.SceneVolume { Type = Sandbox.Volumes.SceneVolume.VolumeTypes.Infinite } )) ),
+				Part( "Sandbox.Tonemapping", ("__version", 3), ("Mode", "ACES"), ("AutoExposureEnabled", false), ("MinimumExposure", 1f), ("MaximumExposure", 1f) ),
+				Part( "Sandbox.ColorAdjustments", ("Saturation", look.Vivid) ),
+				Part( "Sandbox.Bloom", ("__version", 1), ("Strength", look.Glow), ("Threshold", 1f) ) ),
 		};
 		foreach ( var (at, yaw) in Host.MapSpawns( kind ) )
 			things.Add( Thing( "Spawn", at, Rotation.FromYaw( yaw ), "", Part( "Sandbox.SpawnPoint" ) ) );

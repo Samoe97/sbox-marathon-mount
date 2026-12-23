@@ -16,7 +16,7 @@ struct GelVaryings
 	float4 Position : SV_Position;
 };
 
-// Kind: 0 glow, 1 strand along a ribbon, 2 splash of gel, 3 streak
+// Kind: 0 glow, 1 strand along a ribbon, 2 splash of gel, 3 streak, 4 a picture in light, 5 a picture in something wet
 [Attribute( "GelShape" )] Texture2D Shape;
 [Attribute( "GelWarp" )] Texture2D Warp;
 [Attribute( "GelTint" )] float4 TintFade;
@@ -74,6 +74,19 @@ float4 MainPs( GelVaryings i ) : SV_Target0
 		float r = saturate( 1 - length( middle ) * 2 );
 		light = saturate( ( cells + r - 1.6 + Fade * 1.2 ) * 3 ) * saturate( r * 4 );
 		cover = light * 0.6;
+	}
+	else if ( Kind > 4.5 )
+	{
+		float shape = Shape.Sample( Wrap, i.Uv ).r;
+		cover = saturate( ( shape - ( 1 - Fade ) * 0.6 ) * 4 );
+		light = cover * ( 0.45 + 0.55 * shape );
+	}
+	else if ( Kind > 3.5 )
+	{
+		float shape = saturate( Shape.Sample( Wrap, i.Uv ).r - ( 1 - Fade ) * 0.35 );
+		light = shape;
+		// Hottest where it is brightest; the last of the ramp is the blue of the very middle.
+		if ( Bend > 0.5 ) Tint *= Warp.SampleLevel( Wrap, float2( clamp( shape * ( 0.35 + 0.65 * Fade ) * 1.1, 0.01, 0.97 ), 0.5 ), 0 ).rgb;
 	}
 	else
 	{

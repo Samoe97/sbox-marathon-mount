@@ -143,7 +143,7 @@ public sealed class MarathonMount : BaseGameMount
 	}
 
 	/// <summary>The entries holding a texture's mips, largest first, and their length together.</summary>
-	((TigerPackage, int)[] Parts, long Available) TextureParts( uint headerHash, Formats.TigerTexture info )
+	internal ((TigerPackage, int)[] Parts, long Available) TextureParts( uint headerHash, Formats.TigerTexture info )
 	{
 		var parts = new List<(TigerPackage, int)>();
 		long available = 0;
@@ -302,6 +302,125 @@ public sealed class MarathonMount : BaseGameMount
 		return bake.Rough;
 	}
 
+	/// <summary>The materials a model is drawn with, found without making any of them. On any thread.</summary>
+	internal List<(uint Hash, bool Blended, int Paint)> MaterialsOf( uint modelHash, int look = 0, uint owner = 0, uint? enemy = null )
+	{
+		var found = new HashSet<(uint, bool, int)>();
+		if ( ReadTag( modelHash ) is not { } header ) return [];
+		var model = Formats.GearModel.Read( header );
+		var owned = OwnedMaterials( modelHash, look, owner );
+		var hidden = enemy is { } version ? HiddenGroups( modelHash, model, owner, version ) : [];
+		foreach ( var mesh in model.Meshes )
+		{
+			if ( ReadTag( mesh.VertexBuffers[0] ) is not { } vb0Header || Formats.BufferHeader.VertexStride( vb0Header ) != 24 ) continue;
+			byte[] vb0 = null, uvs = null, ib = null;
+			bool wide = false;
+			foreach ( var part in mesh.Parts )
+			{
+				if ( !part.IsDrawn && !part.IsOverlay || hidden.Contains( part.Group ) ) continue;
+				uint hash = owned.Of( part );
+				if ( EnemyCatalog.HardLight.Contains( hash ) || RobotFace.Is( this, hash ) ) continue;
+				if ( vb0 is null )
+				{
+					vb0 = ReadTagData( mesh.VertexBuffers[0] );
+					uvs = mesh.VertexBuffers[1] != 0xFFFFFFFF && ReadTag( mesh.VertexBuffers[1] ) is { } h && Formats.BufferHeader.VertexStride( h ) == 4 ? ReadTagData( mesh.VertexBuffers[1] ) : null;
+					wide = Formats.BufferHeader.Is32Bit( ReadTag( mesh.IndexBuffer ) );
+					ib = ReadTagData( mesh.IndexBuffer );
+				}
+				int count = vb0.Length / 24;
+				foreach ( var (paint, triangles) in ByPaint( hash, part.IsOverlay, GearModelLoader.Triangles( ib, wide, part ), i => i < count ? GearModelLoader.ReadVertex( model, vb0, uvs, i ).TexCoord : default ) )
+					if ( triangles.Count > 0 ) found.Add( (hash, part.IsOverlay, paint) );
+			}
+		}
+		return [.. found];
+	}
+
+	/// <summary>The groups of parts an enemy at full health doesn't show: broken and torn pieces, and those of other ranks.</summary>
+	internal HashSet<int> HiddenGroups( uint modelHash, Formats.GearModel model, uint owner, uint version )
+	{
+		if ( owner == 0 && !_index.Owners.TryGetValue( modelHash, out owner ) ) return [];
+		var sizes = model.Meshes.SelectMany( m => m.Parts ).Where( p => p.IsDrawn ).GroupBy( p => p.Group ).ToDictionary( g => g.Key, g => g.Sum( p => p.IndexCount ) );
+		return Formats.PartGroups.Hidden( ReadTag( owner ), g => sizes.GetValueOrDefault( g ), version );
+	}
+
+	/// <summary>Works out the materials of some models on every core at once. Loading a model afterwards only has to put them together.</summary>
+	internal void PrepareModels( params (uint Model, int Look, uint Owner, uint? Enemy)[] models )
+	{
+		if ( _warm ) return; // what is stored is read in no time
+		var lists = new List<(uint Hash, bool Blended, int Paint)>[models.Length];
+		Spread( models.Length, i => lists[i] = MaterialsOf( models[i].Model, models[i].Look, models[i].Owner, models[i].Enemy ) );
+		var wanted = lists.Where( x => x is not null ).SelectMany( x => x ).Distinct().ToArray();
+		Spread( wanted.Length, i => Prepare( wanted[i].Hash, wanted[i].Blended, wanted[i].Paint ) );
+	}
+
+	/// <summary>
+	/// Runs a job for every index on this thread and any worker that is free, and returns when all are done. Unlike
+	/// <see cref="InParallel"/> it never waits for a worker that hasn't started, so busy workers can't hold it up.
+	/// </summary>
+	void Spread( int count, Action<int> job )
+	{
+		int next = -1, left = count;
+		var finished = new SemaphoreSlim( 0 );
+		void Work()
+		{
+			for ( int i = Interlocked.Increment( ref next ); i < count; i = Interlocked.Increment( ref next ) )
+			{
+				try { job( i ); }
+				catch ( Exception e ) { Log.Warning( $"Marathon: {e.Message}" ); }
+				finally { if ( Interlocked.Decrement( ref left ) == 0 ) finished.Release(); }
+			}
+		}
+		if ( count == 0 ) return;
+		for ( int i = 1; i < Math.Min( Workers, count ); i++ ) _ = GameTask.RunInThreadAsync( Work );
+		Work();
+		finished.Wait();
+	}
+
+	/// <summary>
+	/// Works out the materials of every weapon and enemy in the background, once for each version of the game: what
+	/// they look like is stored, and the spawn menu asks for all the weapons at the same moment.
+	/// </summary>
+	void WarmUp()
+	{
+		var key = $"marathon-warm-{MaterialBake.Version}-{EnemyCatalog.All.Length}-{PackageKey}";
+		try { if ( Sandbox.FileSystem.Cache?.Get( key ) is { Length: 1 } ) { _warm = true; return; } }
+		catch ( Exception ) { }
+
+		var models = _index.Gear.Select( g => g.Model ).Where( m => _named.Contains( m ) ).Concat( GunRecord.Parts ).Append( ArmsBody ).Distinct().Select( m => (Model: m, Look: 0, Owner: 0u, Enemy: (uint?)null) )
+			.Concat( EnemyCatalog.All.Select( k => (Model: k.Model, Look: k.Look, Owner: k.Looks, Enemy: (uint?)k.Version) ) )
+			.Concat( EnemyCatalog.All.SelectMany( k => k.Pieces ?? [] ).Select( p => p.Model ).Distinct().Select( m => (Model: m, Look: 0, Owner: 0u, Enemy: (uint?)0) ) ).ToArray();
+		var done = new HashSet<(uint, bool, int)>();
+		int next = -1, left = models.Length;
+		for ( int w = 0; w < WarmWorkers; w++ )
+			_ = GameTask.RunInThreadAsync( () =>
+			{
+				for ( int i = Interlocked.Increment( ref next ); i < models.Length && Current == this; i = Interlocked.Increment( ref next ) )
+				{
+					try
+					{
+						foreach ( var (hash, blended, paint) in MaterialsOf( models[i].Model, models[i].Look, models[i].Owner, models[i].Enemy ) )
+						{
+							lock ( done ) if ( !done.Add( (hash, blended, paint) ) ) continue;
+							if ( Current != this ) return;
+							MaterialBake.Of( this, hash, GearModelLoader.MaterialTextures( this, hash ), blended, paint );
+						}
+					}
+					catch ( Exception e ) { Log.Info( $"Marathon: {models[i].Model:x8} couldn't be prepared: {e.Message}" ); }
+					if ( Interlocked.Decrement( ref left ) > 0 ) continue;
+					_warm = true;
+					try { Sandbox.FileSystem.Cache?.Set( key, [1] ); }
+					catch ( Exception ) { }
+					Log.Info( $"Marathon: prepared {done.Count} materials of weapons and enemies" );
+				}
+			} );
+	}
+
+	/// <summary>Whether what every weapon and enemy looks like is stored.</summary>
+	volatile bool _warm;
+
+	/// <summary>Few enough that a game goes on smoothly beside them.</summary>
+	const int WarmWorkers = 3;
+
 	/// <summary>Materials of the map being shown, by what is making them. Emptied when it closes.</summary>
 	internal readonly Dictionary<(uint, int), Task<Material>> MapMaterials = new();
 
@@ -382,33 +501,8 @@ public sealed class MarathonMount : BaseGameMount
 		lock ( _faces ) return _faces.Values.Where( x => x is not null ).Select( x => x.For( original, mood ) ).FirstOrDefault( x => x is not null );
 	}
 
-	readonly Dictionary<(uint, int), WeakReference<Formats.DxilRunner.Image>> _images = new();
-
-	/// <summary>A texture's smaller mips as numbers, for running shaders on them. Null if it can't be read.</summary>
-	internal Formats.DxilRunner.Image ShaderImage( uint headerHash, int largest = 256 )
-	{
-		lock ( _images )
-			if ( _images.TryGetValue( (headerHash, largest), out var weak ) && weak.TryGetTarget( out var known ) ) return known;
-		if ( TextureInfo( headerHash ) is not { } info ) return null;
-
-		var (pieces, available) = TextureParts( headerHash, info );
-		var (count, _) = info.Covered( available );
-		int mip = 0, skip = 0, size = 0;
-		while ( mip < count - 1 && Math.Max( info.Width, info.Height ) >> mip > largest ) skip += info.MipSize( mip++ );
-		for ( int m = mip; m < count; m++ ) size += info.MipSize( m );
-		var data = new byte[size];
-		using ( var stream = new Formats.TigerTextureStream( [], pieces, skip, size ) ) stream.ReadExactly( data );
-
-		var mips = new List<float[]>();
-		for ( int m = mip, at = 0; m < count; at += info.MipSize( m++ ) )
-		{
-			if ( Formats.BlockPixels.Decode( data.AsSpan( at, info.MipSize( m ) ), info.Format, Math.Max( 1, info.Width >> m ), Math.Max( 1, info.Height >> m ) ) is not { } pixels ) return null;
-			mips.Add( pixels );
-		}
-		var image = new Formats.DxilRunner.Image( Math.Max( 1, info.Width >> mip ), Math.Max( 1, info.Height >> mip ), mips.ToArray() );
-		lock ( _images ) _images[(headerHash, largest)] = new( image );
-		return image;
-	}
+	/// <summary>Textures as numbers, for running shaders on them.</summary>
+	internal ShaderImages Images => field ??= new( this );
 
 	/// <summary>Changes when the game is patched.</summary>
 	internal string PackageKey => field ??= MountIndex.Key( Packages.Values );
@@ -472,9 +566,13 @@ public sealed class MarathonMount : BaseGameMount
 		RegisterEnemies( context );
 		RegisterGearModels( context );
 		foreach ( var map in MapKind.All ) if ( TagKind( map.Tag ).Type != 0 ) context.Add( ResourceType.Scene, $"maps/{map.Id}", new MapSceneLoader( map ) );
+		SpawnLists.Register( context );
 		Log.Info( $"Marathon: ready in {sw.ElapsedMilliseconds} ms" );
 
 		IsMounted = true;
+		// Started from a worker: a task reports back to where it was started, and by the time these are done the mounting
+		// thread's own queue is gone, which takes the game down.
+		_jobs.Add( GameTask.RunInThreadAsync( WarmUp ) );
 		var jobs = GameTask.WhenAll( _jobs.ToArray() );
 		_jobs.Clear();
 		return jobs;
@@ -555,7 +653,7 @@ public sealed class MarathonMount : BaseGameMount
 	/// </summary>
 	readonly List<Task> _jobs = new();
 
-	void InParallel( int count, Action<int> job )
+	internal void InParallel( int count, Action<int> job )
 	{
 		int next = -1;
 		void Work()
@@ -657,7 +755,9 @@ public sealed class MarathonMount : BaseGameMount
 		foreach ( var (model, rig) in _index.Skinned )
 		{
 			// A gun is offered as a weapon.
-			var loader = new BodyModelLoader( model, rig );
+			// A runner comes whole, on the skeleton it was made for: several have the same number of bones.
+			var runner = RunnerCatalog.Of( model );
+			var loader = new BodyModelLoader( model, runner?.Skeleton ?? rig, pieces: runner?.Pieces );
 			if ( !_named.Add( model ) || !_index.Visible.Contains( model ) ) loader.Flags |= ResourceFlags.DeveloperOnly;
 			else count++;
 			context.Add( ResourceType.Model, $"characters/{model:x8}", loader );
@@ -665,16 +765,39 @@ public sealed class MarathonMount : BaseGameMount
 		Log.Info( $"Marathon: registered {_index.Skinned.Count} skinned models, {count} of them shown" );
 	}
 
-	/// <summary>Every known enemy becomes "enemies/{id}": its model in its livery, and a prefab the spawn menu lists as an NPC.</summary>
+	/// <summary>
+	/// A name as a file name. The spawn menu sorts by it, and shows it, until an item's icon has been drawn: so it has to
+	/// say the same as the title.
+	/// </summary>
+	static string FileName( string title ) => title.ToLowerInvariant().Replace( "'", "" ).Replace( ' ', '_' );
+
+	/// <summary>What the lists in the spawn menu show, see <see cref="SpawnLists"/>: the heading, the title and the prefab's path.</summary>
+	internal readonly List<(string Heading, string Title, string Path)> WeaponItems = new(), EnemyItems = new();
+
+	/// <summary>
+	/// Adds a prefab for the spawn menu under its readable name, and once more under its lasting one without a tag, which
+	/// isn't listed: saved games made before the readable names still find it there.
+	/// </summary>
+	T AddSpawnable<T>( MountContext context, string folder, string title, string lasting, string tag, Func<T> make ) where T : ResourceLoader
+	{
+		var path = $"{folder}/{FileName( title )}";
+		var prefab = make();
+		prefab.Tags.Add( tag );
+		context.Add( ResourceType.PrefabFile, path, prefab );
+		if ( lasting != path ) context.Add( ResourceType.PrefabFile, lasting, make() );
+		return prefab;
+	}
+
+	/// <summary>Every known enemy becomes a model "enemies/{id}" in its livery, and a prefab the spawn menu lists as an NPC.</summary>
 	void RegisterEnemies( MountContext context )
 	{
+		EnemyItems.Clear();
 		foreach ( var kind in EnemyCatalog.All )
 		{
 			if ( !Packages.ContainsKey( TigerPackage.SplitTagHash( kind.Model ).Item1 ) ) continue;
-			context.Add( ResourceType.Model, $"enemies/{kind.Id}", new BodyModelLoader( kind.Model, kind.Skeleton, look: kind.Look, owner: kind.Looks ) );
-			var prefab = new EnemyPrefabLoader( kind );
-			prefab.Tags.Add( "npc" );
-			context.Add( ResourceType.PrefabFile, $"enemies/{kind.Id}", prefab );
+			context.Add( ResourceType.Model, $"enemies/{kind.Id}", new BodyModelLoader( kind.Model, kind.Skeleton, look: kind.Look, owner: kind.Looks, enemy: kind.Version, pieces: kind.Pieces ) );
+			AddSpawnable( context, "enemies", kind.Name, $"enemies/{kind.Id}", "npc", () => new EnemyPrefabLoader( kind ) );
+			EnemyItems.Add( (kind.Family, kind.Name, $"mount://marathon/enemies/{FileName( kind.Name )}.prefab") );
 		}
 		Log.Info( $"Marathon: registered {EnemyCatalog.All.Length} enemies" );
 	}
@@ -742,7 +865,14 @@ public sealed class MarathonMount : BaseGameMount
 	{
 		_named.Clear();
 		_guns.Clear();
+		WeaponItems.Clear();
 		int count = 0;
+		WeaponPrefabLoader List( MountContext context, string heading, string title, string lasting, Func<WeaponPrefabLoader> make )
+		{
+			WeaponItems.Add( (heading, title, $"mount://marathon/weapons/{FileName( title )}.prefab") );
+			count++;
+			return AddSpawnable( context, "weapons", title, lasting, "weapon", make );
+		}
 		foreach ( var (model, slot, size) in _index.Gear )
 		{
 			bool known = WeaponCatalog.Models.TryGetValue( model, out var entry );
@@ -755,23 +885,20 @@ public sealed class MarathonMount : BaseGameMount
 			context.Add( ResourceType.Model, $"weapons/{slot:x8}/{model:x8}", record is null ? new GearModelLoader( model ) : new BodyModelLoader( model, record.Skeleton ) );
 			_named.Add( model );
 
-			var prefab = new WeaponPrefabLoader( model, slot, size.x, entry?.Name, entry?.Variant ?? 1 );
-			prefab.Tags.Add( "weapon" );
-			context.Add( ResourceType.PrefabFile, $"weapons/{slot:x8}/{model:x8}", prefab );
+			WeaponPrefabLoader Gun() => new( model, slot, size.x, entry?.Name, entry?.Variant ?? 1 );
+			var prefab = List( context, entry?.Name ?? "Unidentified", Gun().Title, $"weapons/{slot:x8}/{model:x8}", Gun );
 			if ( entry is not null ) _guns.TryAdd( entry.Name, prefab );
-			count++;
+			context.Add( ResourceType.Texture, WeaponIconLoader.PathOf( $"{model:x8}" ), new WeaponIconLoader( $"mount://marathon/weapons/{FileName( Gun().Title )}.prefab" ) );
 
 			// Unique weapons share their base weapon's first model.
 			if ( entry is not { Variant: 1 } ) continue;
 			foreach ( var (unique, baseName) in WeaponCatalog.Uniques )
 			{
 				if ( baseName != entry.Name ) continue;
-				var u = new WeaponPrefabLoader( model, slot, size.x, unique );
-				u.Tags.Add( "weapon" );
-				context.Add( ResourceType.PrefabFile, $"weapons/unique/{unique.ToLowerInvariant().Replace( ' ', '_' )}", u );
-				count++;
+				List( context, baseName, unique, $"weapons/unique/{unique.ToLowerInvariant().Replace( ' ', '_' )}", () => new WeaponPrefabLoader( model, slot, size.x, unique ) );
 			}
 		}
+		WeaponItems.Sort( ( a, b ) => string.Compare( a.Title, b.Title, StringComparison.OrdinalIgnoreCase ) );
 		Log.Info( $"Marathon: registered {count} weapons" );
 	}
 
@@ -794,6 +921,28 @@ public sealed class MarathonMount : BaseGameMount
 		return ReadTag( package.Entries[index].Reference );
 	}
 
+	/// <summary>
+	/// Like <see cref="ReadTagData"/>, into an array of the shared pool that may be longer than the data. Large arrays are only
+	/// cleaned up by the garbage collector's rare full collections, so what reads thousands of them borrows them instead.
+	/// Give it back to ArrayPool&lt;byte&gt;.Shared.
+	/// </summary>
+	internal (byte[] Data, int Length) BorrowTagData( uint headerHash )
+	{
+		var (packageId, index) = TigerPackage.SplitTagHash( headerHash );
+		if ( !Packages.TryGetValue( packageId, out var package ) || index >= package.Entries.Length ) return default;
+		(packageId, index) = TigerPackage.SplitTagHash( package.Entries[index].Reference );
+		if ( !Packages.TryGetValue( packageId, out package ) || index >= package.Entries.Length ) return default;
+		int size = package.Entries[index].FileSize;
+		var data = System.Buffers.ArrayPool<byte>.Shared.Rent( size );
+		try { package.ReadEntry( index, 0, data.AsSpan( 0, size ) ); }
+		catch
+		{
+			System.Buffers.ArrayPool<byte>.Shared.Return( data );
+			throw;
+		}
+		return (data, size);
+	}
+
 	protected override void Shutdown()
 	{
 		Packages.Clear();
@@ -801,7 +950,7 @@ public sealed class MarathonMount : BaseGameMount
 		Textures.Clear();
 		_blocks.Clear();
 		lock ( _materials ) _materials.Clear();
-		lock ( _images ) _images.Clear();
+		Images.Clear();
 		lock ( _faces ) _faces.Clear();
 		lock ( _clips ) _clips.Clear();
 		lock ( _rigs ) _rigs.Clear();

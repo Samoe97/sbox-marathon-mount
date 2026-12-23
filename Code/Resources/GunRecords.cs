@@ -59,6 +59,9 @@ internal sealed record GunRecord( uint Skeleton, uint Markers, GunRecord.GunClip
 		return All.GetValueOrDefault( name );
 	}
 
+	/// <summary>Every attachment some gun comes with.</summary>
+	public static IEnumerable<uint> Parts => All.Values.SelectMany( x => x.Attachments ).Select( x => x.Model );
+
 	static readonly Dictionary<string, GunRecord> All = new()
 	{
 		["Longshot"] = new( 0x80A6D5C7, 0x80AA117C, new( 0x80A769FD, 0x80A769FE, 0x80A769F9, 0x80A76A26 ), new( 0x80A76A60, 0x80A76ADA, 0x80A76B2A, 0x80A76BC0 ) )

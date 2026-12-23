@@ -1,0 +1,7 @@
+// icons.body : loads every weapon's prefab as the spawn menu does for its icons, eight at a time. Reports the time, the slowest and the longest frame.
+var list = new List<string>(); void Walk( Sandbox.Mounting.ResourceFolder f ) { foreach ( var x in f.Files ) if ( x.Path.Contains( "/weapons/" ) && x.Path.EndsWith( ".prefab" ) ) list.Add( x.Path ); foreach ( var d in f.Folders ) Walk( d ); }
+Walk( ((Sandbox.Mounting.BaseGameMount)mount).RootFolder ); var all = System.Diagnostics.Stopwatch.StartNew(); var times = new List<(double Ms, string Path)>(); int next = 0; double longest = 0, last = 0;
+async Task One() { while ( next < list.Count && all.Elapsed.TotalSeconds < 50 ) { var p = list[next++]; var sw = System.Diagnostics.Stopwatch.StartNew(); await ResourceLibrary.LoadAsync<PrefabFile>( p ); times.Add( (sw.Elapsed.TotalMilliseconds, p) ); var now = all.Elapsed.TotalMilliseconds; await Task.Delay( 1 ); } }
+bool run = true; async Task Watch() { while ( run ) { var now = all.Elapsed.TotalMilliseconds; longest = Math.Max( longest, now - last ); last = now; await Task.Delay( 1 ); } }
+var w = Watch(); await Task.WhenAll( Enumerable.Range( 0, 8 ).Select( _ => One() ) ); run = false;
+return $"{times.Count} of {list.Count} in {all.Elapsed.TotalSeconds:0.0} s, longest frame {longest:0} ms, middle {times.Select( x => x.Ms ).OrderBy( x => x ).ElementAt( times.Count / 2 ):0} ms\n" + string.Join( "\n", times.OrderByDescending( x => x.Ms ).Take( 5 ).Select( x => $"{x.Ms:0} {x.Path}" ) );

@@ -1,7 +1,7 @@
 namespace Marathon;
 
 /// <summary>How an enemy fights. See docs/enemies.md for where each behaviour comes from.</summary>
-public enum EnemyRole { Recruit, Assault, Ghost, Scout, Grenadier, Warden, Tick, Queen, Husk, Praetorian, Compiler, Drone, Turret }
+public enum EnemyRole { Recruit, Assault, Ghost, Scout, Grenadier, Warden, Tick, Queen, Husk, Praetorian, Compiler, Drone, Turret, Runner }
 
 /// <summary>
 /// The enemies' clips, by the names the game gives them (recovered from the clips' name hashes).
@@ -9,7 +9,8 @@ public enum EnemyRole { Recruit, Assault, Ghost, Scout, Grenadier, Warden, Tick,
 /// </summary>
 internal sealed record EnemyClips
 {
-	public uint Idle, Overlay, Aim, Look, Sprint, Airborne, Land, LandHard, Spawn, Exit;
+	/// <summary>Stand: how it unfolds, for one whose other clips are changes to the pose that ends in.</summary>
+	public uint Stand, Idle, Overlay, Aim, Look, Sprint, Airborne, Land, LandHard, Spawn, Exit;
 	public uint[] Walk = [], Run = [], Melee = [], MeleeRun = [];
 	public uint TurnLeft, TurnRight, EvadeLeft, EvadeRight, Fire, ChargeFire, StunEnter, StunIdle, StunExit, Throw;
 	public uint[] Deaths = [], Flinches = [], Staggers = [], Casts = [];
@@ -18,12 +19,30 @@ internal sealed record EnemyClips
 /// <summary>One enemy: its body, its clips and its numbers.</summary>
 /// <param name="Look">Which livery it wears, of the ones its model part lists: for most 0 is a standard one and 5 a commander's.</param>
 /// <param name="Hover">How far off the ground it hangs, in metres.</param>
+/// <param name="Rank">Which of its body's versions it is, by the game's name without "uesc_"; null if there is only one.</param>
+/// <param name="Shell">For a runner, the kind of shell.</param>
+/// <param name="Pieces">For a runner, what is worn with the body.</param>
 /// <param name="Health">From the game's own table where it has one (docs/enemies.md).</param>
 internal sealed record EnemyKind( string Id, string Name, string Group, EnemyRole Role, uint Model, uint Skeleton, uint Rig, uint Looks, int Look,
-	float Health, float Shield, EnemyClips Clips, string Weapon = null, bool Commander = false, float Size = 1f, float Hover = 0 )
+	float Health, float Shield, EnemyClips Clips, string Weapon = null, bool Commander = false, float Size = 1f, float Hover = 0, string Rank = null,
+	string Shell = null, (uint Model, uint Skeleton)[] Pieces = null )
 {
 	/// <summary>What the sheet of hard light in front of it takes before it breaks. Not found in the game: the mount's own numbers.</summary>
 	public float Barrier => Role != EnemyRole.Assault ? 0 : Commander ? 500 : 300;
+
+	/// <summary>The hashed name of the version, 0 if there is only one.</summary>
+	public uint Version => Rank is null ? 0 : Formats.PartGroups.Hash( $"uesc_{Rank}" );
+
+	/// <summary>The heading it stands under in the spawn menu's list.</summary>
+	public string Family => Role switch
+	{
+		EnemyRole.Assault => "UESC Assault Troopers",
+		EnemyRole.Ghost => "UESC Ghosts",
+		EnemyRole.Grenadier => "UESC Grenadiers",
+		EnemyRole.Scout => "UESC Scouts",
+		EnemyRole.Runner => $"Runner: {Shell}",
+		_ => Group.Contains( "UESC" ) ? "UESC Others" : "Anomalies",
+	};
 
 	public string ModelPath => $"mount://marathon/enemies/{Id}.vmdl";
 }
@@ -112,32 +131,39 @@ internal static class EnemyCatalog
 	};
 
 	// The names of these three's clips aren't known; they are told apart by looks.
-	static readonly EnemyClips Tick = new() { Idle = 0x80A97300, Airborne = 0x80A972FF, Walk = [0x80A972C9], Run = [0x80A97301], Spawn = 0x80A97302 };
+	static readonly EnemyClips Tick = new() { Idle = 0x80A97300, Airborne = 0x80A972FF, Walk = [0x80A97303], Fire = 0x80A97301, Flinches = [0x80A972C9], Spawn = 0x80A97302 };
 	static readonly EnemyClips Drone = new() { Idle = 0x80A623AB };
-	static readonly EnemyClips Turret = new() { Idle = 0x80A97A7E, Spawn = 0x80A97A7B };
+	static readonly EnemyClips Turret = new() { Stand = 0x80A97A7B, Idle = 0x80A97A7E, Overlay = 0x80A97A82 };
 
 	const string Uesc = "Marathon UESC", Anomaly = "Marathon Anomalies";
 
 	internal static readonly EnemyKind[] All =
 	[
-		new( "recruit", "UESC Recruit", Uesc, EnemyRole.Recruit, 0x80A6367F, 0x80A63676, 0x80A636D9, 0x80A636CC, 0, 90, 20, Rifle, "Overrun AR" ),
-		new( "assault", "UESC Assault Trooper", Uesc, EnemyRole.Assault, 0x80A96637, 0x80A9660C, 0x80A966AE, 0x80A966A2, 0, 360, 60, ShieldBearer, "M77 Assault Rifle" ),
-		new( "ghost", "UESC Ghost", Uesc, EnemyRole.Ghost, 0x80A62B43, 0x80A62B06, 0x80A62CD0, 0x80A62C34, 3, 105, 40, Close, "WSTR Combat Shotgun" ),
-		new( "scout", "UESC Scout", Uesc, EnemyRole.Scout, 0x80A96C7B, 0x80A96C72, 0x80A96CA4, 0x80A9729D, 0, 140, 40, Marksman, "Ares RG" ),
-		new( "grenadier", "UESC Grenadier", Uesc, EnemyRole.Grenadier, 0x80A96260, 0x80A961F3, 0x80A96325, 0x80A96318, 0, 320, 60, Launcher, "Demolition HMG" ),
-		new( "assault_cmdr", "UESC Assault Commander", Uesc, EnemyRole.Assault, 0x80A96637, 0x80A9660C, 0x80A966AE, 0x80A966A2, 5, 900, 80, ShieldBearer, "Impact HAR", true ),
-		new( "ghost_cmdr", "UESC Ghost Commander", Uesc, EnemyRole.Ghost, 0x80A62B43, 0x80A62B06, 0x80A62CD0, 0x80A62C34, 1, 600, 80, Close, "WSTR Combat Shotgun", true ),
-		new( "scout_cmdr", "UESC Scout Commander", Uesc, EnemyRole.Scout, 0x80A96C7B, 0x80A96C72, 0x80A96CA4, 0x80A9729D, 5, 680, 80, Marksman, "Ares RG", true ),
-		new( "grenadier_cmdr", "UESC Grenadier Commander", Uesc, EnemyRole.Grenadier, 0x80A96260, 0x80A961F3, 0x80A96325, 0x80A96318, 5, 780, 80, Launcher, "Demolition HMG", true ),
-		new( "warden", "UESC Warden", Uesc, EnemyRole.Warden, 0x80A62B43, 0x80A62B06, 0x80A62CD0, 0x80A9657D, 10, 4000, 320, Rifle, "Demolition HMG", true, 1.25f ),
+		new( "recruit", "UESC Recruit", Uesc, EnemyRole.Recruit, 0x80A6367F, 0x80A63676, 0x80A636D9, 0x80A636CC, 0, 90, 20, Rifle, "Overrun AR", Rank: "base_recruit" ),
+		new( "assault", "UESC Assault Trooper", Uesc, EnemyRole.Assault, 0x80A96637, 0x80A9660C, 0x80A966AE, 0x80A966A2, 0, 360, 60, ShieldBearer, "M77 Assault Rifle", Rank: "elite_assault" ),
+		new( "ghost", "UESC Ghost", Uesc, EnemyRole.Ghost, 0x80A62B43, 0x80A62B06, 0x80A62CD0, 0x80A62C34, 3, 105, 40, Close, "WSTR Combat Shotgun", Rank: "elite_ghost" ),
+		new( "scout", "UESC Scout", Uesc, EnemyRole.Scout, 0x80A96C7B, 0x80A96C72, 0x80A96CA4, 0x80A9729D, 0, 140, 40, Marksman, "Ares RG", Rank: "elite_sniper" ),
+		new( "grenadier", "UESC Grenadier", Uesc, EnemyRole.Grenadier, 0x80A96260, 0x80A961F3, 0x80A96325, 0x80A96318, 0, 320, 60, Launcher, "Demolition HMG", Rank: "elite_grenadier" ),
+		new( "assault_cmdr", "UESC Assault Commander", Uesc, EnemyRole.Assault, 0x80A96637, 0x80A9660C, 0x80A966AE, 0x80A966A2, 5, 900, 80, ShieldBearer, "Impact HAR", true, Rank: "miniboss_assault" ),
+		new( "assault_boss", "UESC Assault Boss", Uesc, EnemyRole.Assault, 0x80A96637, 0x80A9660C, 0x80A966AE, 0x80A966A2, 10, 5200, 320, ShieldBearer, "Impact HAR", true, Rank: "boss_assault" ),
+		new( "ghost_cmdr", "UESC Ghost Commander", Uesc, EnemyRole.Ghost, 0x80A62B43, 0x80A62B06, 0x80A62CD0, 0x80A62C34, 1, 600, 80, Close, "WSTR Combat Shotgun", true, Rank: "miniboss_ghost" ),
+		new( "ghost_boss", "UESC Ghost Boss", Uesc, EnemyRole.Ghost, 0x80A62B43, 0x80A62B06, 0x80A62CD0, 0x80A62C34, 10, 4000, 320, Close, "WSTR Combat Shotgun", true, Rank: "boss_ghost" ),
+		new( "scout_cmdr", "UESC Scout Commander", Uesc, EnemyRole.Scout, 0x80A96C7B, 0x80A96C72, 0x80A96CA4, 0x80A9729D, 5, 680, 80, Marksman, "Ares RG", true, Rank: "miniboss_sniper" ),
+		new( "scout_boss", "UESC Scout Boss", Uesc, EnemyRole.Scout, 0x80A96C7B, 0x80A96C72, 0x80A96CA4, 0x80A9729D, 10, 4400, 320, Marksman, "Ares RG", true, Rank: "boss_sniper" ),
+		new( "grenadier_cmdr", "UESC Grenadier Commander", Uesc, EnemyRole.Grenadier, 0x80A96260, 0x80A961F3, 0x80A96325, 0x80A96318, 5, 780, 80, Launcher, "Demolition HMG", true, Rank: "miniboss_grenadier" ),
+		new( "grenadier_boss", "UESC Grenadier Boss", Uesc, EnemyRole.Grenadier, 0x80A96260, 0x80A961F3, 0x80A96325, 0x80A96318, 10, 4800, 320, Launcher, "Demolition HMG", true, Rank: "boss_grenadier" ),
+		new( "warden", "UESC Warden", Uesc, EnemyRole.Warden, 0x80A62B43, 0x80A62B06, 0x80A62CD0, 0x80A9657D, 10, 4000, 320, Rifle, "Demolition HMG", true, 1.25f, Rank: "boss_ghost" ),
 		new( "surveillance_drone", "UESC Surveillance Drone", Uesc, EnemyRole.Drone, 0x80A621F2, 0x80A62192, 0x80A622BE, 0, 0, 1, 220, Drone, Hover: 3.2f ),
-		new( "turret", "UESC Turret", Uesc, EnemyRole.Turret, 0x80A97826, 0x80A977ED, 0x80A97831, 0, 0, 180, 0, Turret, "Demolition HMG" ),
+		new( "turret", "UESC Turret", Uesc, EnemyRole.Turret, 0x80A97826, 0x80A977ED, 0x80A97831, 0, 0, 180, 0, Turret, "Demolition HMG", Hover: 0.57f ),
 		new( "husk", "Anomalous Husk", Anomaly, EnemyRole.Husk, 0x80AB106B, 0x80AB1021, 0x80AB107C, 0, 0, 200, 0, Husk ),
 		new( "praetorian", "Anomalous Praetorian", Anomaly, EnemyRole.Praetorian, 0x80AB147F, 0x80AB1406, 0x80AB1496, 0, 0, 2000, 400, Praetorian ),
 		new( "tick", "Tick", Anomaly, EnemyRole.Tick, 0x80A96F1B, 0x80A96F10, 0x80A96F4A, 0, 0, 30, 0, Tick ),
 		new( "tick_queen", "Tick Queen", Anomaly, EnemyRole.Queen, 0x80A973CE, 0x80A9739D, 0x80A97424, 0, 0, 6000, 0, Queen ),
 		new( "compiler", "S'pht Compiler", Anomaly, EnemyRole.Compiler, 0x80A628E5, 0x80A62804, 0x80A62971, 0, 0, 5000, 500, Compiler ),
+		.. RunnerCatalog.Kinds(),
 	];
 
-	internal static EnemyKind Find( string id ) => All.FirstOrDefault( x => x.Id == id );
+	static readonly Dictionary<string, EnemyKind> ById = All.ToDictionary( x => x.Id );
+
+	internal static EnemyKind Find( string id ) => id is null ? null : ById.GetValueOrDefault( id );
 }

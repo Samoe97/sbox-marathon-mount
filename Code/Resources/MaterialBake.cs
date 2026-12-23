@@ -13,7 +13,7 @@ namespace Marathon;
 internal sealed class MaterialBake
 {
 	/// <summary>Raise when the result of baking changes.</summary>
-	const int Version = 9;
+	internal const int Version = 9;
 	const int Tile = 64, Size = 256, FineSize = 512;
 
 	public uint Color = None, Normal = None;
@@ -40,10 +40,26 @@ internal sealed class MaterialBake
 	const uint None = 0xFFFFFFFF;
 
 	/// <summary>The pixels of one square, one array per quantity.</summary>
-	sealed class Pixels( int size )
+	/// <remarks>The arrays are borrowed until it is disposed.</remarks>
+	/// <param name="size">A power of two, as the pool's arrays are that long exactly.</param>
+	sealed class Pixels( int size ) : IDisposable
 	{
 		public readonly int Size = size;
-		public readonly float[][] Channels = Enumerable.Range( 0, 9 ).Select( _ => new float[size * size] ).ToArray();
+		public readonly float[][] Channels = Enumerable.Range( 0, 9 ).Select( _ => Borrow( size * size ) ).ToArray();
+
+		public static float[] Borrow( int length )
+		{
+			var array = System.Buffers.ArrayPool<float>.Shared.Rent( length );
+			if ( array.Length != length ) return new float[length];
+			Array.Clear( array );
+			return array;
+		}
+
+		public void Dispose()
+		{
+			foreach ( var channel in Channels ) System.Buffers.ArrayPool<float>.Shared.Return( channel );
+		}
+
 		public const int Red = 0, Green = 1, Blue = 2, X = 3, Y = 4, Metal = 5, Smooth = 6, Glow = 7, Opaque = 8;
 
 		public float Mean( int c ) => Channels[c].Average();
@@ -95,12 +111,12 @@ internal sealed class MaterialBake
 			var (shader, material) = Program( mount, hash );
 			if ( shader is not null )
 			{
-				var plan = PlanFor( shader );
+				using var plan = PlanFor( shader );
 				bool inverted = blended && LeavesBackground( mount.ReadTag( hash ) );
 				var rows = new Pixels[PaintRows];
-				var find = Held( mount, textures, 256 );
+				using var find = new ShaderImages.Set( mount, textures, 256 );
 				for ( int r = 0; r < PaintRows; r++ )
-					Run( shader, plan, material, find, rows[r] = new Pixels( Tile ), 0, 0, Tile, blended, -1 - r, inverted );
+					Run( shader, plan, material, find.Get, rows[r] = new Pixels( Tile ), 0, 0, Tile, blended, -1 - r, inverted );
 				const int Step = Tile / PaintColumns;
 				float Mean( int channel, int paint )
 				{
@@ -110,6 +126,7 @@ internal sealed class MaterialBake
 				}
 				for ( int c = Pixels.Red; c <= Pixels.Opaque; c++ )
 					for ( int p = 1; p < PaintColumns * PaintRows; p++ ) paints |= MathF.Abs( Mean( c, p ) - Mean( c, 0 ) ) > 0.01f;
+				foreach ( var row in rows ) row.Dispose();
 			}
 		}
 		catch ( NotSupportedException ) { }
@@ -124,21 +141,6 @@ internal sealed class MaterialBake
 		if ( mount.ReadTag( hash ) is not { Length: > 0x2D8 } data ) return default;
 		var material = new DxilMaterial( data, values, mount.ReadTagData );
 		return mount.ReadTagData( material.Shader ) is { } code ? (Dxil.Read( code ), material) : default;
-	}
-
-	/// <summary>
-	/// A material's textures by slot, held for as long as the function is: the mount itself lets them go at any time,
-	/// and every tile asks for them again.
-	/// </summary>
-	static Func<int, DxilRunner.Image> Held( MarathonMount mount, uint[] textures, int largest )
-	{
-		var held = new Dictionary<int, DxilRunner.Image>();
-		return slot =>
-		{
-			if ( slot >= textures.Length ) return null;
-			if ( !held.TryGetValue( slot, out var image ) ) held[slot] = image = mount.ShaderImage( textures[slot], largest );
-			return image;
-		};
 	}
 
 	/// <summary>Only what <see cref="Run"/> reads.</summary>
@@ -185,12 +187,12 @@ internal sealed class MaterialBake
 	{
 		var (shader, material) = Program( mount, hash, values );
 		if ( shader is null ) return null;
-		var plan = PlanFor( shader );
-		var Find = Held( mount, textures, 256 );
+		using var plan = PlanFor( shader );
+		using var find = new ShaderImages.Set( mount, textures, 256 );
 
 		bool inverted = blended && LeavesBackground( mount.ReadTag( hash ) );
-		var small = new Pixels( Tile );
-		Run( shader, plan, material, Find, small, 0, 0, Tile, blended, paint, inverted );
+		using var small = new Pixels( Tile );
+		Run( shader, plan, material, find.Get, small, 0, 0, Tile, blended, paint, inverted );
 		if ( inverted ) small.FillClear();
 
 		var bake = new MaterialBake
@@ -250,20 +252,23 @@ internal sealed class MaterialBake
 		if ( ownSurface && !ownColor && detailed && FitSurface( mount, small, bake, kinds.Where( t => !t.Info.Value.IsSrgb && t.Info.Value.Width >= 256 ).Select( t => t.Tag ) ) ) ownSurface = false;
 		if ( !ownColor && !ownNormal && !ownSurface ) return bake;
 
-		var large = size == Tile ? small : new Pixels( size );
+		using var own = size == Tile ? null : new Pixels( size );
+		var large = own ?? small;
 		if ( size > Tile )
 		{
 			for ( int y = 0; y < size; y += Tile )
 				for ( int x = 0; x < size; x += Tile )
-					Run( shader, plan, material, Find, large, x, y, size, blended, paint, inverted );
+					Run( shader, plan, material, find.Get, large, x, y, size, blended, paint, inverted );
 			if ( inverted ) large.FillClear();
 		}
 
-		float[] Picture( Func<int, (float, float, float, float)> pixel, int size )
+		byte[] Picture( Func<int, (float, float, float, float)> pixel, int size, uint format )
 		{
-			var p = new float[size * size * 4];
+			var p = Pixels.Borrow( size * size * 4 );
 			for ( int i = 0; i < size * size; i++ ) (p[i * 4], p[i * 4 + 1], p[i * 4 + 2], p[i * 4 + 3]) = pixel( i );
-			return p;
+			var file = BlockEncoder.Dds( p, size, format );
+			System.Buffers.ArrayPool<float>.Shared.Return( p );
+			return file;
 		}
 		var c = large.Channels;
 		if ( ownColor )
@@ -271,23 +276,25 @@ internal sealed class MaterialBake
 			(bake.Color, bake.Scale, bake.Offset) = (None, Vector3.One, Vector3.Zero);
 			(bake.OpacityInRed, bake.OpacityScale, bake.OpacityOffset) = (false, 1, 0);
 			float Stored( float v ) => BlockPixels.ToSrgb( Math.Clamp( v, 0, 1 ) );
+			Pixels picture = null;
 			int across = colorSize > size && HasEdges( c, size ) ? colorSize : size;
 			if ( across > size )
 			{
-				var colorPlan = new DxilRunner.Plan( shader, [0, 1, 2, 3] );
-				var Fine = Held( mount, textures, across );
-				var picture = new Pixels( across );
+				using var colorPlan = new DxilRunner.Plan( shader, [0, 1, 2, 3] );
+				using var fine = new ShaderImages.Set( mount, textures, across );
+				picture = new Pixels( across );
 				for ( int y = 0; y < across; y += Tile )
 					for ( int x = 0; x < across; x += Tile )
-						Run( shader, colorPlan, material, Fine, picture, x, y, across, blended, paint, inverted );
+						Run( shader, colorPlan, material, fine.Get, picture, x, y, across, blended, paint, inverted );
 				if ( inverted ) picture.FillClear();
 				c = picture.Channels;
 			}
-			bake.ColorFile = BlockEncoder.Dds( Picture( i => (Stored( c[Pixels.Red][i] ), Stored( c[Pixels.Green][i] ), Stored( c[Pixels.Blue][i] ), c[Pixels.Opaque][i]), across ), across, bake.Cutout || blended ? 78u : 72u );
+			bake.ColorFile = Picture( i => (Stored( c[Pixels.Red][i] ), Stored( c[Pixels.Green][i] ), Stored( c[Pixels.Blue][i] ), c[Pixels.Opaque][i]), across, bake.Cutout || blended ? 78u : 72u );
+			picture?.Dispose();
 		}
 		c = large.Channels;
-		if ( ownNormal ) bake.NormalFile = BlockEncoder.Dds( Picture( i => (c[Pixels.X][i] * 0.5f + 0.5f, c[Pixels.Y][i] * 0.5f + 0.5f, 1, 1), size ), size, 83 );
-		if ( ownSurface ) bake.SurfaceFile = BlockEncoder.Dds( Picture( i => (c[Pixels.Metal][i], c[Pixels.Smooth][i], c[Pixels.Glow][i], 1), size ), size, 71 );
+		if ( ownNormal ) bake.NormalFile = Picture( i => (c[Pixels.X][i] * 0.5f + 0.5f, c[Pixels.Y][i] * 0.5f + 0.5f, 1, 1), size, 83 );
+		if ( ownSurface ) bake.SurfaceFile = Picture( i => (c[Pixels.Metal][i], c[Pixels.Smooth][i], c[Pixels.Glow][i], 1), size, 71 );
 		return bake;
 	}
 
@@ -399,7 +406,8 @@ internal sealed class MaterialBake
 		float least = MathF.Max( allowed, spread * 0.12f );
 		foreach ( var tag in tags )
 		{
-			if ( mount.ShaderImage( tag ) is not { } image ) continue;
+			using var held = new ShaderImages.Set( mount, [tag], 256 );
+			if ( held.Get( 0 ) is not { } image ) continue;
 			int mip = 0;
 			while ( image.Width >> mip > Tile && mip < image.Mips.Length - 1 ) mip++;
 			int w = Math.Max( 1, image.Width >> mip ), h = Math.Max( 1, image.Height >> mip );

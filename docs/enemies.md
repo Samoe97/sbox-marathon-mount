@@ -1,13 +1,13 @@
 # Enemies
 
-17 enemies are listed in `Code/Resources/EnemyCatalog.cs`. `MarathonEnemy.cs` decides what they do, `EnemyAnimator.cs` moves them, `EnemyPrefabLoader.cs` builds them.
+21 enemies are listed in `Code/Resources/EnemyCatalog.cs`, and 162 runners (the player characters) in `RunnerCatalog.cs`. `MarathonEnemy.cs` decides what they do, `EnemyAnimator.cs` moves them, `EnemyPrefabLoader.cs` builds them.
 
 ## What is the game's and what is ours
 
 | Thing | Source |
 |---|---|
 | Bodies, looks, faces, clips, turning speeds | game files |
-| Health of UESC robots and wardens | game table, class `808054C7` |
+| Health of UESC robots in all three ranks | game table, class `808054C7` (below) |
 | Recruit health (90); turret health (180, no shield); all UESC shields | marathonmeta.gg, which credits Xenonymity and Wheatly; it agrees with the game's table where both have a number |
 | Health of tick 30, husk 200, praetorian 2000/400, queen 6000, compiler 5000/500 | **guess** |
 | How each kind fights | game codex, wikis and players' guides |
@@ -31,7 +31,7 @@ The game's AI logic itself has not been read.
 | Commanders | tougher and quicker; the scout's blasts anyone who gets close |
 | Warden | boss: gold shield, slam, heavy gun |
 | Surveillance Drone | unarmed; follows you and calls patrols |
-| Turret | sees all round; hangs from a ceiling within 9 m, or from the one it is put on, otherwise sits on the ground |
+| Turret | sees all round; stands on what it is put on, or hangs from the ceiling it is put on |
 | Tick | runs at you and explodes |
 | Tick Queen | bites; burrows and comes up beside you |
 | Husk | shambles, then charges |
@@ -39,6 +39,17 @@ The game's AI logic itself has not been read.
 | Compiler | hovers, teleports, sends orbs that follow you |
 
 Blasts aren't marked as explosions: the sandbox mode would throw players across the map. They carry the tag `marathon_blast` instead.
+
+## Runners
+
+Nine shells with their skins, 162 in all: Assassin 24, Bishop 10, Destroyer 22, Recon 18, Rook 11, Sentinel 14, Thief 22, Triage 20, Vandal 21. They shoot, dodge and die with the game's own third-person clips.
+
+- **Body:** class `8080BAAD` lists components (`8080BADB`): body, then head and hair (`8080A322`). `BodyModelLoader` joins them (`Pieces`).
+- **Skeletons:** `11F9` Thief, `12FF` Triage, `1353` Recon, `1278` Destroyer, `154A` Vandal, `1425` Bishop, `1C35` one Triage body, `0D7A` shared by Assassin, Sentinel and Rook.
+- **Clips:** made for rig piece `C2D413D4` with 60 slots.
+- **Names of skins** were matched by eye to the pictures on marathondb.gg. Those not found there are called "Unlisted NN". The name Bishop for the newest shell comes from one site only (senseos.gg).
+- **Left out:** `80ABBFB7` (grey, no textures) and `80ABCE1D` (a second copy of a Destroyer).
+- **Ours:** their health, guns, how they fight, and which clips serve as flinches. Their abilities are not built.
 
 ## Rigs (tag class `8080BADB`)
 
@@ -58,8 +69,36 @@ Find `8080AE7F` at offset `i` (from 0x288 on); `shift = i - 0x288`.
 
 - A clip lists the rig pieces it was made for at `0x170`. **Matching these tells whose clip it is.** All robots share piece `522AAFD7` with 62 slots.
 - Clips run on the spot. Ground speed is measured from the planted foot.
+- A death is reported at once (`MarathonEnemy.Leave`) and the body removed 12 s after its clip. The engine's `FinishDeath` does both together, so it isn't used: delaying it delays the kill feed.
 - Names were recovered from name hashes. Those of deaths, flinches, staggers, and of the tick, drone and turret are unknown; they were chosen by looking at them.
 - **Aim grids** are additive: 8 rows of 45° (row 3 is ahead) by 5 pitches (-50, -20, 0, 20, 50). Shorter ones have 5 or 7 rows, centred.
+
+- The tick's walk is `80A97303`. The clips used before were changes to a pose, not poses, which laid it on its side.
+
+## Parts that belong together
+
+A robot's model holds its pieces several times: whole, damaged, torn off, and for each rank, all in the same place, which flickered.
+Each part has a group (u16 at `+0x14`), and the gear part that owns the model lists the states of every group (class `8080BACC`, pairs `8080BAD0`).
+`PartGroups.cs` keeps those of an unhurt robot. The anomalies have no such list and are drawn whole. `tools/measure/groups.body` prints the groups.
+
+## Ranks
+
+The game names a body's versions `uesc_{rank}_{kind}` (FNV-1 hashes, value of `4C58EF8F`, "permutation"); the scout is its `sniper`.
+Each rank has its own helmet, armour and pack. `EnemyKind.Rank` says which one an enemy shows. Its health table goes by `type` and `unit_type`:
+
+| | ghost | sniper | grenadier | assault | Here |
+|---|---|---|---|---|---|
+| elite | 105 | 140 | 320 | 360 | the regular robot |
+| miniboss | 600 | 680 | 780 | 900 | "Commander" |
+| boss | 4000 | 4400 | 4800 | 5200 | "Boss" |
+
+The recruit only has `base`. The warden is a ghost boss with paints of its own. Bosses wear look 10, which was chosen by eye, as were the
+others: nothing found ties a look to a rank. They fight like commanders and have the warden's shield (320); that is ours.
+
+## Being hit
+
+Sparks for the robots and blood for the rest are s&box's own impact effects (`metal` and `flesh`): what the game shows runs on the
+graphics card and can't be read. Flinches and staggers are the game's clips. At most four impacts are shown for one shotgun blast.
 
 ## Jets
 

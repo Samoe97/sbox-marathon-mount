@@ -15,7 +15,9 @@ namespace Marathon;
 /// <param name="armsOnly">Keep only what hangs off the upper arms: the first-person view of a runner body.</param>
 /// <param name="look">Which of its looks an enemy wears.</param>
 /// <param name="owner">The gear part that lists those looks.</param>
-internal sealed class BodyModelLoader( uint modelHash, uint partHash, bool armsOnly = false, int look = 0, uint owner = 0 ) : ResourceLoader<MarathonMount>
+/// <param name="pieces">Models worn with it (a runner's head and hair), each on a skeleton of its own whose bones go by the same names; 0 if it has none.</param>
+/// <param name="enemy">Show only the parts of an unhurt enemy, in the version of this name (0: the fullest), and lift markings further, as they are seen from further off.</param>
+internal sealed class BodyModelLoader( uint modelHash, uint partHash, bool armsOnly = false, int look = 0, uint owner = 0, uint? enemy = null, (uint Model, uint Skeleton)[] pieces = null ) : ResourceLoader<MarathonMount>
 {
 	const float Scale = 39.37f;
 
@@ -40,13 +42,21 @@ internal sealed class BodyModelLoader( uint modelHash, uint partHash, bool armsO
 			carried[bone] = carried[bone] is { } box ? box.AddPoint( local ) : new BBox( local, local );
 		}
 
+		var arm = armsOnly ? ArmBones( skeleton ) : null;
+		var materials = new Dictionary<(uint Hash, int Paint), Material>();
+		var worn = (pieces ?? []).Select( x => x.Model );
+		mount.PrepareModels( worn.Select( x => (x, 0, 0u, enemy) ).Prepend( (modelHash, look, owner, enemy) ).ToArray() );
+		Add( modelHash, model, look, owner, null );
+		foreach ( var (piece, rig) in pieces ?? [] )
+			if ( mount.ReadTag( piece ) is { } data && GearModel.Read( data ) is { } extra ) Add( piece, extra, 0, 0, Joints( mount, skeleton, data, extra, rig ) );
+
+		void Add( uint modelHash, GearModel model, int look, uint owner, int[] joints )
+		{
 		// A model with a single bone (every gun's default model) isn't skinned: its vertices carry no bone.
 		var header = mount.ReadTag( modelHash );
 		bool rigid = header.Length >= 0x9C && BitConverter.ToUInt32( header, 0x98 ) <= 1;
-		var arm = armsOnly ? ArmBones( skeleton ) : null;
-
-		var materials = new Dictionary<(uint Hash, int Paint), Material>();
 		var owned = mount.OwnedMaterials( modelHash, look, owner );
+		var hidden = enemy is { } version ? mount.HiddenGroups( modelHash, model, owner, version ) : [];
 		foreach ( var mesh in model.Meshes )
 		{
 			var vb0Header = mount.ReadTag( mesh.VertexBuffers[0] );
@@ -58,37 +68,40 @@ internal sealed class BodyModelLoader( uint modelHash, uint partHash, bool armsO
 			var ibHeader = mount.ReadTag( mesh.IndexBuffer );
 			var ib = mount.ReadTagData( mesh.IndexBuffer );
 			bool wide = BufferHeader.Is32Bit( ibHeader );
-			int vertexCount = vb0.Length / 24;
+			var read = GearModelLoader.ReadVertices( model, vb0, uvs );
+			int vertexCount = read.Length;
+			var remap = new int[vertexCount];
 
 			foreach ( var part in mesh.Parts )
 			{
-				if ( !part.IsDrawn && !part.IsOverlay ) continue;
+				if ( !part.IsDrawn && !part.IsOverlay || hidden.Contains( part.Group ) ) continue;
 				var hash = owned.Of( part );
 				if ( EnemyCatalog.HardLight.Contains( hash ) ) continue;
 				var all = GearModelLoader.Triangles( ib, wide, part );
-				if ( arm is not null ) all = Keep( all, v => v < vertexCount && InView( skeleton, arm, Weights( vb0, skin, v, skeleton.Count ), GearModelLoader.ReadVertex( model, vb0, null, v ).Position ) );
+				if ( arm is not null ) all = Keep( all, v => v < vertexCount && InView( skeleton, arm, Weights( vb0, skin, v, skeleton.Count ), read[v].Position ) );
 				var face = mount.Face( hash );
-				foreach ( var (paint, triangles) in face is not null ? ByHeight( all, i => i < vertexCount ? GearModelLoader.ReadVertex( model, vb0, uvs, i ).TexCoord.y : 0 ) : mount.ByPaint( hash, part.IsOverlay, all, i => i < vertexCount ? GearModelLoader.ReadVertex( model, vb0, uvs, i ).TexCoord : default ) )
+				foreach ( var (paint, triangles) in face is not null ? ByHeight( all, i => i < vertexCount ? read[i].TexCoord.y : 0 ) : mount.ByPaint( hash, part.IsOverlay, all, i => i < vertexCount ? read[i].TexCoord : default ) )
 				{
 					if ( triangles.Count == 0 ) continue;
 					if ( !materials.TryGetValue( (hash, paint), out var material ) )
 						materials[(hash, paint)] = material = face is null ? mount.Material( hash, part.IsOverlay, paint ) : paint == 0 ? face.Plane : face.Eyes;
 					if ( material is null ) continue;
 
-					var remap = new Dictionary<int, int>();
+					Array.Fill( remap, -1 );
 					var vertices = new List<SkinnedVertex>();
 					var positions = new List<Vector3>();
 					var indices = new List<int>( triangles.Count );
 					foreach ( var index in triangles )
 					{
 						if ( index >= vertexCount ) { indices.Clear(); break; }
-						if ( !remap.TryGetValue( index, out var local ) )
+						int local = remap[index];
+						if ( local < 0 )
 						{
-							local = vertices.Count;
-							remap[index] = local;
-							var g = GearModelLoader.ReadVertex( model, vb0, uvs, index );
-							if ( part.Stage == 2 ) g.Position += g.Normal * (owner != 0 ? 0.12f : GearModelLoader.MarkingLift); // enemies are seen from further off
-							var (bones, weights) = rigid ? (new Color32( 0, 0, 0, 0 ), new Color32( 255, 0, 0, 0 )) : Weights( vb0, skin, index, skeleton?.Count ?? 1 );
+							remap[index] = local = vertices.Count;
+							var g = read[index];
+							if ( part.Stage == 2 ) g.Position += g.Normal * (enemy.HasValue ? 0.12f : GearModelLoader.MarkingLift);
+							var (bones, weights) = rigid ? (new Color32( 0, 0, 0, 0 ), new Color32( 255, 0, 0, 0 )) : Weights( vb0, skin, index, joints?.Length ?? skeleton?.Count ?? 1 );
+							if ( joints is not null ) bones = new Color32( (byte)joints[bones.r], (byte)joints[bones.g], (byte)joints[bones.b], (byte)joints[bones.a] );
 							vertices.Add( new SkinnedVertex( g.Position, g.Normal, g.Tangent, g.TexCoord, bones, weights ) );
 							positions.Add( g.Position );
 							Carry( bones.r, weights.r, g.Position );
@@ -108,6 +121,7 @@ internal sealed class BodyModelLoader( uint modelHash, uint partHash, bool armsO
 				}
 			}
 		}
+		}
 
 		for ( int i = 0; skeleton is not null && i < skeleton.Count; i++ )
 		{
@@ -116,6 +130,33 @@ internal sealed class BodyModelLoader( uint modelHash, uint partHash, bool armsO
 				p >= 0 && p < i ? BoneName( skeleton, p ) : null );
 		}
 		return MarathonMount.Holding( builder.Create() );
+	}
+
+	/// <summary>
+	/// The body's bone for each bone of something worn: the one of the same name, or of the nearest parent that has one
+	/// (a face has bones the body lacks). A piece without a skeleton hangs on the bone nearest its middle.
+	/// </summary>
+	static int[] Joints( MarathonMount mount, TigerSkeleton body, byte[] data, GearModel piece, uint rig )
+	{
+		var joints = new int[Math.Clamp( data.Length >= 0x9C ? BitConverter.ToInt32( data, 0x98 ) : 1, 1, 256 )];
+		var middle = new Vector3( piece.BoundsMin.X + piece.BoundsMax.X, piece.BoundsMin.Y + piece.BoundsMax.Y, piece.BoundsMin.Z + piece.BoundsMax.Z ) / 2;
+		int near = 0;
+		for ( int b = 1; b < body.Count; b++ )
+			if ( body.ModelPosition[b].Distance( middle ) < body.ModelPosition[near].Distance( middle ) ) near = b;
+		var own = rig != 0 ? TigerSkeleton.Read( mount.ReadTag( rig ) ) : null;
+		for ( int j = 0; j < joints.Length; j++ )
+		{
+			joints[j] = near;
+			for ( int b = own is not null && j < own.Count ? j : -1; b >= 0; b = own.Parent[b] < b ? own.Parent[b] : -1 )
+			{
+				int at = Array.IndexOf( body.NameHash, own.NameHash[b] );
+				// The root is every bone's last parent, and stays on the ground.
+				if ( at <= 0 ) continue;
+				joints[j] = at;
+				break;
+			}
+		}
+		return joints;
 	}
 
 	/// <summary>A face's plane (0) and its eyes (1), told apart by texture v.</summary>
