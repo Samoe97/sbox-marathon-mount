@@ -5,10 +5,10 @@ namespace Marathon.Formats;
 /// <summary>Decodes one mip of a texture to floats (RGBA, sRGB formats made linear), for running the game's shaders on it.</summary>
 public static class BlockPixels
 {
-	/// <summary>Null for formats that aren't handled (BC6H).</summary>
-	public static float[] Decode( ReadOnlySpan<byte> data, uint format, int width, int height )
+	/// <param name="result">Where to put the numbers, exactly four a pixel.</param>
+	/// <returns>The same array, or null for formats that aren't handled (BC6H).</returns>
+	public static float[] Decode( ReadOnlySpan<byte> data, uint format, int width, int height, float[] result )
 	{
-		var result = new float[width * height * 4];
 		int blockBytes = format switch { >= 70 and <= 72 or >= 79 and <= 81 => 8, >= 73 and <= 78 or >= 82 and <= 84 or >= 97 and <= 99 => 16, _ => 0 };
 		if ( blockBytes == 0 )
 		{

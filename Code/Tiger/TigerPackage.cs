@@ -19,30 +19,87 @@ public interface IBlockDecompressor
 /// <summary>
 /// Recently decoded blocks of every open package: consecutive entries usually share a block.
 /// Decoding happens outside the lock, so workers can decode different blocks at once.
+/// A block's array is used again once it has left the cache and nobody reads it any more: a map decodes tens of thousands
+/// of them, and arrays this large are only cleaned up by the garbage collector's rare full collections.
 /// </summary>
 public sealed class BlockCache( int capacity = 384 )
 {
-	readonly Dictionary<(ushort Package, int Block), byte[]> _blocks = new();
-	readonly Queue<(ushort, int)> _order = new();
-
-	public bool TryGet( (ushort, int) key, out byte[] data )
+	/// <summary>A decoded block. Its array may be longer than the data. Only to be read between taking and releasing it.</summary>
+	public sealed class Block
 	{
-		lock ( _blocks ) return _blocks.TryGetValue( key, out data );
+		public readonly byte[] Data = new byte[TigerPackage.BlockSize];
+		public int Length;
+		internal int Readers;
+		internal bool Kept;
 	}
 
-	public void Add( (ushort, int) key, byte[] data )
+	/// <summary>Blocks that are in nobody's use, kept for later.</summary>
+	const int Spare = 64;
+
+	readonly Dictionary<(ushort Package, int Block), Block> _blocks = new();
+	readonly Queue<(ushort, int)> _order = new();
+	readonly Stack<Block> _free = new();
+
+	/// <summary>Null if it has to be decoded: into an <see cref="Empty"/> one, then <see cref="Add"/>.</summary>
+	public Block Take( (ushort, int) key )
 	{
 		lock ( _blocks )
 		{
-			if ( !_blocks.TryAdd( key, data ) ) return;
-			_order.Enqueue( key );
-			if ( _order.Count > capacity ) _blocks.Remove( _order.Dequeue() );
+			if ( !_blocks.TryGetValue( key, out var block ) ) return null;
+			block.Readers++;
+			return block;
 		}
+	}
+
+	/// <summary>A block to fill, held by whoever asks.</summary>
+	public Block Empty()
+	{
+		lock ( _blocks )
+			if ( _free.TryPop( out var free ) )
+			{
+				free.Readers = 1;
+				return free;
+			}
+		return new Block { Readers = 1 };
+	}
+
+	/// <summary>Keeps a filled block for others. Whoever filled it still has to release it.</summary>
+	public void Add( (ushort, int) key, Block block )
+	{
+		lock ( _blocks )
+		{
+			if ( !_blocks.TryAdd( key, block ) ) return;
+			block.Kept = true;
+			_order.Enqueue( key );
+			if ( _order.Count <= capacity || !_blocks.Remove( _order.Dequeue(), out var old ) ) return;
+			old.Kept = false;
+			Reuse( old );
+		}
+	}
+
+	public void Release( Block block )
+	{
+		lock ( _blocks )
+		{
+			block.Readers--;
+			Reuse( block );
+		}
+	}
+
+	void Reuse( Block block )
+	{
+		if ( block.Readers == 0 && !block.Kept && _free.Count < Spare ) _free.Push( block );
 	}
 
 	public void Clear()
 	{
-		lock ( _blocks ) { _blocks.Clear(); _order.Clear(); }
+		lock ( _blocks )
+		{
+			foreach ( var block in _blocks.Values ) block.Kept = false;
+			_blocks.Clear();
+			_order.Clear();
+			_free.Clear();
+		}
 	}
 }
 
@@ -219,54 +276,63 @@ public sealed class TigerPackage
 
 		while ( written < result.Length )
 		{
-			var data = GetBlock( block );
+			var data = TakeBlock( block );
 			int n = Math.Min( data.Length - blockOffset, result.Length - written );
+			if ( n > 0 ) data.Data.AsSpan( blockOffset, n ).CopyTo( result[written..] );
+			_blocks.Release( data );
 			if ( n <= 0 ) throw new InvalidDataException( $"{BaseName}: entry {index} runs past block {block}" );
-			data.AsSpan( blockOffset, n ).CopyTo( result[written..] );
 			written += n;
 			blockOffset = 0;
 			block++;
 		}
 	}
 
-	public byte[] GetBlock( int index )
+	/// <summary>A decoded block, to be released to the cache after reading.</summary>
+	BlockCache.Block TakeBlock( int index )
 	{
 		var key = (PackageId, index);
-		if ( _blocks.TryGet( key, out var cached ) ) return cached;
-		var data = DecodeBlock( index );
-		_blocks.Add( key, data );
-		return data;
+		if ( _blocks.Take( key ) is { } cached ) return cached;
+		var block = _blocks.Empty();
+		try { Decode( index, block ); }
+		catch
+		{
+			_blocks.Release( block );
+			throw;
+		}
+		_blocks.Add( key, block );
+		return block;
 	}
 
-	/// <summary>Raw block bytes as stored in the patch file (still encrypted/compressed).</summary>
-	public byte[] ReadBlockRaw( int index )
+	/// <summary>Reads, decrypts and decompresses a block.</summary>
+	void Decode( int index, BlockCache.Block block )
 	{
 		var b = Blocks[index];
-		using var stream = _source.OpenRead( $"{BaseName}_{b.PatchId}.pkg" );
-		return ReadAt( stream, b.Offset, (int)b.Size );
-	}
-
-	/// <summary>Decrypts a raw block in place.</summary>
-	public void Decrypt( int index, byte[] data )
-	{
-		var b = Blocks[index];
-		if ( !b.Encrypted ) return;
-		if ( b.Redacted ) throw new InvalidDataException( $"{BaseName}: block {index} is redacted (no key)" );
-		(b.AltCipher ? Cipher1 : Cipher0).DecryptInPlace( _nonce, data );
-	}
-
-	byte[] DecodeBlock( int index )
-	{
-		var b = Blocks[index];
-		var data = ReadBlockRaw( index );
-		Decrypt( index, data );
-
-		if ( !b.Compressed ) return data;
-
-		var output = new byte[BlockSize];
-		var n = _oodle.Decompress( data, output );
-		if ( n <= 0 ) throw new InvalidDataException( $"{BaseName}: block {index} failed to decompress" );
-		return n == output.Length ? output : output.AsSpan( 0, n ).ToArray();
+		int size = (int)b.Size;
+		var rented = System.Buffers.ArrayPool<byte>.Shared.Rent( size );
+		try
+		{
+			var data = rented.AsSpan( 0, size );
+			using ( var stream = _source.OpenRead( $"{BaseName}_{b.PatchId}.pkg" ) )
+			{
+				stream.Seek( b.Offset, SeekOrigin.Begin );
+				stream.ReadExactly( data );
+			}
+			if ( b.Encrypted )
+			{
+				if ( b.Redacted ) throw new InvalidDataException( $"{BaseName}: block {index} is redacted (no key)" );
+				(b.AltCipher ? Cipher1 : Cipher0).DecryptInPlace( _nonce, data );
+			}
+			if ( !b.Compressed )
+			{
+				if ( size > block.Data.Length ) throw new InvalidDataException( $"{BaseName}: block {index} is too long" );
+				data.CopyTo( block.Data );
+				block.Length = size;
+				return;
+			}
+			block.Length = _oodle.Decompress( data, block.Data );
+			if ( block.Length <= 0 ) throw new InvalidDataException( $"{BaseName}: block {index} failed to decompress" );
+		}
+		finally { System.Buffers.ArrayPool<byte>.Shared.Return( rented ); }
 	}
 
 	static byte[] ReadAt( Stream stream, long offset, int length )

@@ -18,41 +18,66 @@ internal static class MapModels
 	const float PerMetre = 100 * Metre / 1920;
 
 	/// <summary>A piece of scenery. Beyond its last level of detail comes an empty one, so the graphics card hides it by itself.</summary>
-	/// <returns>The piece, and how far away in metres it is last seen: 0 for always.</returns>
-	public static async Task<(ModelBuilder Builder, float Reach)?> Scenery( MarathonMount mount, uint tag )
+	/// <param name="fine">With its finest level of detail. That holds three quarters of a map's triangles and is only seen from
+	/// close by, so pieces are first made without: the next level stands in for it.</param>
+	/// <returns>The piece, and within how many metres it should be made again with its finest level (0 for never).</returns>
+	public static async Task<(ModelBuilder Builder, float Detail)?> Scenery( MarathonMount mount, uint tag, bool fine )
 	{
 		var mesh = StaticMesh.Read( mount.ReadTag( tag ), mount.ReadTag );
 		if ( mesh is null ) return null;
 
-		var buffers = new Dictionary<uint, byte[]>();
-		byte[] Buffer( uint header ) => buffers.TryGetValue( header, out var known ) ? known : buffers[header] = header == 0xFFFFFFFF ? null : mount.ReadTagData( header );
+		var buffers = new Dictionary<uint, (byte[] Data, int Length)>();
+		try { return await Scenery( mount, tag, mesh, fine, header => buffers.TryGetValue( header, out var known ) ? known : buffers[header] = header == 0xFFFFFFFF ? default : mount.BorrowTagData( header ) ); }
+		finally { foreach ( var (data, _) in buffers.Values ) if ( data is not null ) System.Buffers.ArrayPool<byte>.Shared.Return( data ); }
+	}
 
+	/// <summary>From how far away in metres a piece is last seen (0 for always), and how far it reaches from its place. Null if there is nothing to see.</summary>
+	public static (float Reach, float Radius)? Sight( MarathonMount mount, uint tag )
+	{
+		if ( StaticMesh.Read( mount.ReadTag( tag ), mount.ReadTag ) is not { } mesh ) return null;
+		int levels = 0;
+		foreach ( var part in mesh.Parts ) if ( part.Stage == Solid ) levels |= part.Levels;
+		return levels == 0 ? null : (Ends( mesh, System.Numerics.BitOperations.Log2( (uint)levels ) ), mesh.Offset.Length + mesh.Scale * 1.733f);
+	}
+
+	/// <summary>How far away in metres its last level of detail ends; 0 for never.</summary>
+	static float Ends( StaticMesh mesh, int last ) => last < 7 && mesh.Distances[last] is > 0 and < 5000 ? mesh.Distances[last] : 0;
+
+	/// <summary>A finest level that ends nearer than this, in metres, isn't made at all. Ours; about half of them end at 1 m.</summary>
+	const float LeastDetail = 2;
+
+	static async Task<(ModelBuilder Builder, float Detail)?> Scenery( MarathonMount mount, uint tag, StaticMesh mesh, bool fine, Func<uint, (byte[] Data, int Length)> Buffer )
+	{
 		var solid = mesh.Parts.Where( p => p.Stage == Solid && p.Levels != 0 ).ToArray();
 		if ( solid.Length == 0 ) return null;
 		int last = Enumerable.Range( 0, 8 ).Last( i => solid.Any( p => (p.Levels >> i & 1) != 0 ) );
 		var builder = Model.Builder.WithName( $"marathon_scenery_{tag:x8}" );
 		bool any = false;
-		foreach ( var part in mesh.Parts.Where( p => p.Stage is Solid or Markings or Glass && p.Levels != 0 ) )
+		bool coarse = !fine && solid.Any( p => (p.Levels & 2) != 0 ) && mesh.Parts.Any( p => p.Stage is Solid or Markings or Glass && p.Levels == 1 );
+		// Without the finest level, the second is seen in its place.
+		int Levels( StaticMesh.Part p ) => coarse ? p.Levels & ~1 | p.Levels >> 1 & 1 : p.Levels;
+		foreach ( var part in mesh.Parts.Where( p => p.Stage is Solid or Markings or Glass && Levels( p ) != 0 ) )
 		{
 			bool overlay = part.Stage != Solid;
 			float lift = part.Stage == Markings ? GearModelLoader.MarkingLift : 0;
 			var (vertices, uvs, indices) = (Buffer( part.Vertices ), Buffer( part.TexCoords ), Buffer( part.IndexBuffer ));
-			if ( vertices is null || indices is null ) continue;
+			if ( vertices.Data is null || indices.Data is null ) continue;
 			bool wide = BufferHeader.Is32Bit( mount.ReadTag( part.IndexBuffer ) );
-			var triangles = GearModelLoader.Triangles( indices, wide, new GearModel.Part( part.Material, part.Primitive, part.First, part.Count, 1, 0, 0 ) );
+			if ( !_lists.TryTake( out var list ) ) list = new();
+			var triangles = GearModelLoader.Triangles( indices.Data, wide, new GearModel.Part( part.Material, part.Primitive, part.First, part.Count, 1, 0, 0 ), indices.Length, list );
 			foreach ( var (paint, group) in mount.ByPaint( part.Material, overlay, triangles, i => TexCoord( mesh, uvs, i ) ) )
 			{
 				if ( await Material( mount, part.Material, overlay, paint ) is not { } material ) continue;
-				if ( Make( material, group, vertices.Length / 16, i => Vertex( mesh, vertices, uvs, i, lift ) ) is not { } made ) continue;
-				for ( int level = 0; level <= last; level++ ) if ( (part.Levels >> level & 1) != 0 ) builder.AddMesh( made, level );
+				if ( Make( material, group, vertices.Length / 16, i => Vertex( mesh, vertices.Data, uvs, i, lift ) ) is not { } made ) continue;
+				for ( int level = 0; level <= last; level++ ) if ( (Levels( part ) >> level & 1) != 0 ) builder.AddMesh( made, level );
 				any = true;
 			}
+			_lists.Add( list );
 		}
 		if ( !any ) return null;
 		for ( int level = 1; level <= last; level++ ) builder.WithLodDistance( level, mesh.Distances[level - 1] * PerMetre );
-		bool ends = last < 7 && mesh.Distances[last] is > 0 and < 5000;
-		if ( ends ) builder.WithLodDistance( last + 1, mesh.Distances[last] * PerMetre );
-		return (builder, ends ? mesh.Distances[last] : 0);
+		if ( Ends( mesh, last ) > 0 ) builder.WithLodDistance( last + 1, mesh.Distances[last] * PerMetre );
+		return (builder, coarse && mesh.Distances[0] > LeastDetail ? mesh.Distances[0] : 0);
 	}
 
 	/// <summary>A material, worked out on a worker thread and created on the main one; everyone else who needs it waits for the same.</summary>
@@ -71,21 +96,20 @@ internal static class MapModels
 		return material;
 	}
 
-	/// <summary>Makes one of the rough materials properly. False when there are none left.</summary>
-	public static async Task<bool> Refine( MarathonMount mount )
+	/// <summary>Works out one of the rough materials properly, and hands over what puts it to use on the main thread. False when there are none left.</summary>
+	public static async Task<bool> Refine( MarathonMount mount, Action<Action> done )
 	{
 		if ( !mount.RoughMaterials.TryDequeue( out var rough ) ) return false;
 		var bake = await GameTask.RunInThreadAsync( () => MaterialBake.Of( mount, rough.Hash, GearModelLoader.MaterialTextures( mount, rough.Hash ), rough.Blended, rough.Paint, fine: true ) );
-		await GameTask.MainThread();
-		if ( bake is { Hidden: false } && rough.Material.IsValid() ) MaterialBuilder.Apply( mount, rough.Material, bake );
+		if ( bake is { Hidden: false } ) done( () => { if ( rough.Material.IsValid() ) MaterialBuilder.Apply( mount, rough.Material, bake ); } );
 		return true;
 	}
 
-	static Vector2 TexCoord( StaticMesh mesh, byte[] uvs, int i ) => uvs is null || i * 4 + 4 > uvs.Length ? default
-		: new Vector2( BitConverter.ToInt16( uvs, i * 4 ), BitConverter.ToInt16( uvs, i * 4 + 2 ) ) / 32767f * mesh.UvScale + mesh.UvOffset;
+	static Vector2 TexCoord( StaticMesh mesh, (byte[] Data, int Length) uvs, int i ) => uvs.Data is null || i * 4 + 4 > uvs.Length ? default
+		: new Vector2( BitConverter.ToInt16( uvs.Data, i * 4 ), BitConverter.ToInt16( uvs.Data, i * 4 + 2 ) ) / 32767f * mesh.UvScale + mesh.UvOffset;
 
 	/// <summary>16 bytes: a position, then a rotation whose X axis is the normal and Y axis the tangent.</summary>
-	static GearVertex Vertex( StaticMesh mesh, byte[] vertices, byte[] uvs, int i, float lift )
+	static GearVertex Vertex( StaticMesh mesh, byte[] vertices, (byte[] Data, int Length) uvs, int i, float lift )
 	{
 		float S( int c ) => BitConverter.ToInt16( vertices, i * 16 + c * 2 ) / 32767f;
 		var frame = new Rotation( S( 4 ), S( 5 ), S( 6 ), S( 7 ) ).Normal;
@@ -177,12 +201,23 @@ internal static class MapModels
 		return bake?.Build( mount, hash, blends.Texture );
 	}
 
+	/// <summary>Lists of triangles to use again.</summary>
+	static readonly System.Collections.Concurrent.ConcurrentBag<List<int>> _lists = new();
+
+	/// <summary>What <see cref="Make(Material, List{int}, int, Func{int, GearVertex})"/> works in, kept by each thread for the next mesh.</summary>
+	[ThreadStatic] static Dictionary<int, int> _numbers;
+	[ThreadStatic] static List<GearVertex> _vertices;
+	[ThreadStatic] static List<int> _indices;
+
 	/// <summary>A mesh of just the vertices its triangles use.</summary>
 	static Mesh Make( Material material, List<int> triangles, int count, Func<int, GearVertex> read )
 	{
-		var remap = new Dictionary<int, int>();
-		var vertices = new List<GearVertex>();
-		var indices = new List<int>( triangles.Count );
+		var remap = _numbers ??= new();
+		var vertices = _vertices ??= new();
+		var indices = _indices ??= new();
+		remap.Clear();
+		vertices.Clear();
+		indices.Clear();
 		foreach ( int index in triangles )
 		{
 			if ( index < 0 || index >= count ) return null;
@@ -197,7 +232,9 @@ internal static class MapModels
 		var mesh = new Mesh( material );
 		mesh.CreateVertexBuffer( vertices.Count, vertices );
 		mesh.CreateIndexBuffer( indices.Count, indices );
-		mesh.Bounds = BBox.FromPoints( vertices.Select( v => v.Position ) );
+		var bounds = new BBox( vertices[0].Position );
+		foreach ( var v in vertices ) bounds = bounds.AddPoint( v.Position );
+		mesh.Bounds = bounds;
 		return mesh;
 	}
 }

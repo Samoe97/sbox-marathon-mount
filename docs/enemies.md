@@ -1,13 +1,13 @@
 # Enemies
 
-17 enemies are listed in `Code/Resources/EnemyCatalog.cs`. `MarathonEnemy.cs` decides what they do, `EnemyAnimator.cs` moves them, `EnemyPrefabLoader.cs` builds them.
+21 enemies are listed in `Code/Resources/EnemyCatalog.cs`. `MarathonEnemy.cs` decides what they do, `EnemyAnimator.cs` moves them, `EnemyPrefabLoader.cs` builds them.
 
 ## What is the game's and what is ours
 
 | Thing | Source |
 |---|---|
 | Bodies, looks, faces, clips, turning speeds | game files |
-| Health of UESC robots and wardens | game table, class `808054C7` |
+| Health of UESC robots in all three ranks | game table, class `808054C7` (below) |
 | Recruit health (90); turret health (180, no shield); all UESC shields | marathonmeta.gg, which credits Xenonymity and Wheatly; it agrees with the game's table where both have a number |
 | Health of tick 30, husk 200, praetorian 2000/400, queen 6000, compiler 5000/500 | **guess** |
 | How each kind fights | game codex, wikis and players' guides |
@@ -60,6 +60,33 @@ Find `8080AE7F` at offset `i` (from 0x288 on); `shift = i - 0x288`.
 - Clips run on the spot. Ground speed is measured from the planted foot.
 - Names were recovered from name hashes. Those of deaths, flinches, staggers, and of the tick, drone and turret are unknown; they were chosen by looking at them.
 - **Aim grids** are additive: 8 rows of 45° (row 3 is ahead) by 5 pitches (-50, -20, 0, 20, 50). Shorter ones have 5 or 7 rows, centred.
+
+- The tick's walk is `80A97303`. The clips used before were changes to a pose, not poses, which laid it on its side.
+
+## Parts that belong together
+
+A robot's model holds its pieces several times: whole, damaged, torn off, and for each rank, all in the same place, which flickered.
+Each part has a group (u16 at `+0x14`), and the gear part that owns the model lists the states of every group (class `8080BACC`, pairs `8080BAD0`).
+`PartGroups.cs` keeps those of an unhurt robot. The anomalies have no such list and are drawn whole. `tools/measure/groups.body` prints the groups.
+
+## Ranks
+
+The game names a body's versions `uesc_{rank}_{kind}` (FNV-1 hashes, value of `4C58EF8F`, "permutation"); the scout is its `sniper`.
+Each rank has its own helmet, armour and pack. `EnemyKind.Rank` says which one an enemy shows. Its health table goes by `type` and `unit_type`:
+
+| | ghost | sniper | grenadier | assault | Here |
+|---|---|---|---|---|---|
+| elite | 105 | 140 | 320 | 360 | the regular robot |
+| miniboss | 600 | 680 | 780 | 900 | "Commander" |
+| boss | 4000 | 4400 | 4800 | 5200 | "Boss" |
+
+The recruit only has `base`. The warden is a ghost boss with paints of its own. Bosses wear look 10, which was chosen by eye, as were the
+others: nothing found ties a look to a rank. They fight like commanders and have the warden's shield (320); that is ours.
+
+## Being hit
+
+Sparks for the robots and blood for the rest are s&box's own impact effects (`metal` and `flesh`): what the game shows runs on the
+graphics card and can't be read. Flinches and staggers are the game's clips. At most four impacts are shown for one shotgun blast.
 
 ## Jets
 

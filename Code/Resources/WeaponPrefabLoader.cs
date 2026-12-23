@@ -29,6 +29,10 @@ internal sealed class WeaponPrefabLoader( uint modelHash, uint slot, float lengt
 	};
 
 	readonly GunRecord record = GunRecord.For( name );
+	readonly WeaponCatalog.Stats stats = name is not null && WeaponCatalog.Weapons.TryGetValue( name, out var known ) ? known : Fallback( length );
+
+	/// <summary>Skins are numbered with two digits, so that they sort in order.</summary>
+	internal string Title => name is null ? $"Unidentified {stats.Class} {modelHash:x8}" : variant > 1 ? $"{name} ({variant:00})" : name;
 	Formats.TigerSkeleton skeleton;
 	Dictionary<uint, Formats.GunMarkers.Marker> markers;
 
@@ -39,6 +43,8 @@ internal sealed class WeaponPrefabLoader( uint modelHash, uint slot, float lengt
 			skeleton = Formats.TigerSkeleton.Read( Host.ReadTag( record.Skeleton ) );
 			markers = Host.Markers( record );
 		}
+		// Everything that takes long, for all its models together.
+		Host.PrepareModels( [(modelHash, 0, 0, null), .. (record?.Attachments ?? []).Select( a => (a.Model, 0, 0u, (uint?)null) )] );
 		var modelPath = $"mount://marathon/weapons/{slot:x8}/{modelHash:x8}.vmdl";
 		var model = Model.Load( modelPath );
 		if ( model is null || model.IsError )
@@ -47,8 +53,7 @@ internal sealed class WeaponPrefabLoader( uint modelHash, uint slot, float lengt
 			return null;
 		}
 
-		var stats = name is not null && WeaponCatalog.Weapons.TryGetValue( name, out var known ) ? known : Fallback( length );
-		var title = name is null ? $"{stats.Class} {modelHash:x8}" : variant > 1 ? $"{name} ({variant})" : name;
+		var title = Title;
 
 		var viewModel = BuildViewModel( model );
 		var worldModel = BuildWorldModel( model );
@@ -56,6 +61,7 @@ internal sealed class WeaponPrefabLoader( uint modelHash, uint slot, float lengt
 		var builder = new Sandbox.Mounting.PrefabBuilder()
 			.WithName( Path )
 			.WithMetadata( "Title", title )
+			.WithMetadata( "PreviewModel", modelPath ) // its icon is then drawn without starting a whole scene
 			.WithMetadata( "Group", name is null ? "Marathon (unidentified)" : $"Marathon {stats.Class}" );
 
 		using ( builder.Scope() )

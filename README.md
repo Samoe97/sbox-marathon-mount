@@ -5,21 +5,21 @@ Reads Marathon (Steam app 3065800) from the player's own install and offers its 
 ## What works
 
 - **31 playable weapons** with the game's own models, attachments, dyes, hands, animations (idle, ready, fire, reloads, sprint, jump, land, walk, crouch, aim), sounds, crosshairs and sight reticles. Stats are the published ones. Rounds fly at the game's own speeds, and the Biotoxic Disinjector has its beam and its grenade (aim button).
-- **17 enemies** that patrol, notice you and fight, with the game's bodies, clips, faces and looks (`docs/enemies.md` says what is the game's and what is ours).
+- **21 enemies**, the robots in the game's three ranks, that patrol, notice you and fight, with the game's bodies, clips, faces and looks (`docs/enemies.md` says what is the game's and what is ours).
 - **Characters:** 379 skinned models are listed as plain models.
 - **Props:** about 2,270 are listed, coloured by the game's own shaders.
 
-- **Maps (in progress):** Perimeter, Dire Marsh, Outpost, Sanctuary and Cryo Archive open in the editor. They are not in `build/Marathon` yet, and Cryo Archive uses far too much memory. **Where things stand and what is next: [docs/status.md](docs/status.md).**
+- **Maps (in progress):** Perimeter, Dire Marsh, Outpost, Sanctuary and Cryo Archive are listed in the map picker. How much of a map is there at once goes by the computer's memory; the console variable `marathon_map_quality` (1 low, 2 medium, 3 high, 0 by itself) overrides it from the next map on. s&box is best restarted before changing from one to another. **Where things stand and what is next: [docs/status.md](docs/status.md).**
 
 ## Install in the normal game
 
-Close s&box, then copy `build/Marathon` into s&box's `mounts` folder. From this folder:
+Close s&box, then run this from this folder (`-Uninstall` takes it out again):
 
 ```powershell
-Copy-Item -Recurse -Force "build\Marathon" "C:\Program Files (x86)\Steam\steamapps\common\sbox\mounts\"
+powershell -ExecutionPolicy Bypass -File .\install.ps1
 ```
 
-The `Assets` folder must go along: it holds the compiled shaders.
+It copies `build/Marathon` into s&box's `mounts` folder.
 
 The first start after installing, or after a game update, searches every package (about 6 s). Later starts take about 0.1 s. A prop's colours are worked out the first time it is loaded (0.3 to 1 s for each new material) and then kept.
 

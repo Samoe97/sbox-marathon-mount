@@ -38,8 +38,9 @@ public sealed class GearModel
 	}
 
 	/// <param name="Material">0xFFFFFFFF when the object that owns the model chooses it, by <paramref name="Variant"/>.</param>
+	/// <param name="Group">What it is shown with; see <see cref="PartGroups"/>.</param>
 	/// <param name="Stage">Render stage the part is drawn in: 0 solid geometry, 2 decals, 4 shadows, 8 glass, 13 depth; -1 other.</param>
-	public readonly record struct Part( uint Material, int Primitive, int IndexStart, int IndexCount, int LodMask, int Stage, int Variant )
+	public readonly record struct Part( uint Material, int Primitive, int IndexStart, int IndexCount, int LodMask, int Stage, int Variant, int Group = 0 )
 	{
 		/// <summary>
 		/// Whether to draw the part: solid geometry at the highest detail. Every other stage lists
@@ -87,7 +88,7 @@ public sealed class GearModel
 					BitConverter.ToUInt16( d, q + 6 ),
 					(int)U32( d, q + 8 ),
 					(int)U32( d, q + 0xC ),
-					d[q + 0x21], stage, BitConverter.ToUInt16( d, q + 4 ) ) );
+					d[q + 0x21], stage, BitConverter.ToUInt16( d, q + 4 ), BitConverter.ToUInt16( d, q + 0x14 ) ) );
 			}
 			m.Meshes.Add( mesh );
 		}

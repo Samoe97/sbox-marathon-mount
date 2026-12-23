@@ -11,6 +11,7 @@ bash tools/editor.sh
 | Script | Does |
 |---|---|
 | `ready.sh` | waits for the mount, enters play mode, waits for the player |
+| `errors.sh` | prints the project's compile errors |
 | `cw.sh` | after an edit: waits for the hot compile and prints errors |
 | `run.sh x.cs` | runs C# in the editor. A `.body` file also gets the mount's internals (`pre.inc`: `mount`, `ReadTag`, `packages`, ...) |
 | `film.sh from to out.png` | both reloads of some guns, twelve frames each (line numbers in `guns.txt`, 1 to 31) |
@@ -37,18 +38,28 @@ bash tools/editor.sh
 | `run.sh hud.cs` | the held gun's crosshair or reticle, into `out/hud.png` |
 | `run.sh clip-groups.body` | gun clips grouped by the rig they were made on |
 | `uiw.py` | dumps the game's UI widget graphs |
-| `run.sh map.cs` | opens the map named in `out/map.txt`: `perimeter`, `dire_marsh`, `outpost`, `cryo_archive` or `sanctuary` |
+| `run.sh map.cs` | opens the map named in `out/map.txt`: `perimeter`, `dire_marsh`, `outpost`, `cryo_archive` or `sanctuary`. Flies the player there, then puts them on the ground |
 | `run.sh map-shot.cs` | pictures of the open map; `out/map-shot.txt`: name x y z yaw pitch [fov], in metres. `python tools/sheet.py name...` puts them on one sheet |
+| `run.sh look.cs` | tries sun, sky, fog and haze on the open map; `out/look.txt`, see the script |
 | `run.sh map-fight.cs` | enemies on the open map; `out/map-fight.txt`: x y z, then kinds |
 | `run.sh map-shoot.cs` | shoots a wall and an enemy on Perimeter with the gun named in `out/map-shoot.txt` |
 | `run.sh spawns.cs` | finds places to spawn on the open map |
 | `measure/` | frame times, memory and material timings on maps; `walk.cs` and `growlog.cs` are the main ones |
-| `editor.watch.ps1` | logs the editor's memory and closes it above 18 GB. Run it next to the editor whenever a map is opened |
+| `run.sh menu.cs` | what the spawn menu lists for Marathon, and whether its order holds |
+| `run.sh menu-open.cs` | opens the real spawn menu; `out/menu-open.txt`: page and option (`WeaponsPage Marathon`, `NpcsPage Marathon`, `PropsPage Marathon Weapons`). `sbox-cli --call ui_screenshot` then takes a picture |
+| `run.sh toolbar.body` | picks up one of every gun and collects their toolbar icons in `out/toolbar.png`, then leaves six in the opened toolbar for a `ui_screenshot` |
+| `profile.sh [seconds]` | flies over the open map with the engine's profiler on; `out/fly.txt`: x y z yaw speed (metres) |
+| `slowframe.py [from] [to] [count]` | what the slowest frames of that recording were spent on |
+| `measure/where.cs` | frame rate at a runner's speed and faster, by the engine's stages; also reads `out/fly.txt` |
+| `measure/memory.cs`, `measure/alive.cs` | what the graphics card's and the ordinary memory is filled with |
+| `measure/hits.cs` | hits a recruit, a tick and a husk and says which effects appeared |
+| `editor.watch.ps1` | logs the editor's memory and closes it above 18 GB (`-Most`) or when the computer has less than 3 GB free (`-Left`). Run it next to the editor whenever a map is opened |
 | `build.sh` | writes `build/Marathon` from the open editor's code |
 
 **Pitfalls**
 
-- A hot compile unmounts the mount. Restart the editor before testing.
+- A hot compile unmounts the mount. Restart the editor before testing, and don't edit code while a test runs.
+- `map-shoot.cs` only holds the trigger briefly: charging guns such as the Ares RG don't fire in it.
 - Editor screenshots never show the crosshair layer. Use `hud.cs`.
 - Hold the jump key until the player leaves the ground; a short press is missed.
 - Logs: `sbox/logs/sbox-dev.log` (editor) and `sbox/logs/sbox.log` (normal game).

@@ -565,11 +565,38 @@ public sealed class MarathonEnemy : BaseNpc
 	protected override void OnDamaging( Component.IDamageable.DamageEvent e )
 	{
 		base.OnDamaging( e );
+		Struck( e.DamageInfo );
 		if ( e.Instigator is { } by && by.Components.Get<MarathonEnemy>( FindMode.EnabledInSelf | FindMode.InAncestors ) is { } mate && mate.Faction == Faction && mate != this ) { e.AcceptedDamage = 0; return; }
 		if ( BarrierUp && Blocks( e.DamageInfo ) is var share and > 0 ) { HurtBarrier( e, share ); return; }
 		float soaked = MathF.Min( Shield, e.AcceptedDamage );
 		Shield -= soaked;
 		e.AcceptedDamage -= soaked;
+	}
+
+	RealTimeUntil _nextStruck;
+	int _struck;
+
+	/// <summary>
+	/// Shows where a bullet or blow landed. What the game itself shows there runs on the graphics card and can't be read
+	/// (docs/effects.md), so these are s&amp;box's own: sparks for the robots, blood for the rest.
+	/// </summary>
+	void Struck( DamageInfo hit )
+	{
+		if ( hit.IsExplosion || hit.Tags?.Has( BlastTag ) == true || hit.Position == default || hit.Attacker == GameObject ) return;
+		// A shotgun's pellets all land at once; a few of them are enough.
+		if ( _nextStruck ) _struck = 0;
+		if ( _struck++ >= 4 ) return;
+		_nextStruck = 0.04f;
+		ShowStruck( hit.Position, hit.Origin == default ? Vector3.Up : (hit.Origin - hit.Position).Normal );
+	}
+
+	[Rpc.Broadcast( NetFlags.HostOnly | NetFlags.Unreliable )]
+	void ShowStruck( Vector3 at, Vector3 towards )
+	{
+		if ( Application.IsDedicatedServer || Info is null ) return;
+		var surface = Surface.FindByName( Info.Group.Contains( "UESC" ) ? "metal" : "flesh" );
+		if ( surface is null ) return;
+		BaseCombatWeapon.ImpactEffect( new BaseCombatWeapon.ShotEffect( at, true, towards, GameObject, surface ) );
 	}
 
 	/// <summary>How hard a hit falls on the barrier: 0 for one that gets past it, more on the weak point.</summary>

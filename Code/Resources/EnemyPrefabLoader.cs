@@ -22,6 +22,7 @@ internal sealed class EnemyPrefabLoader( EnemyKind kind ) : ResourceLoader<Marat
 		var builder = new Sandbox.Mounting.PrefabBuilder()
 			.WithName( Path )
 			.WithMetadata( "Title", kind.Name )
+			.WithMetadata( "PreviewModel", kind.ModelPath )
 			.WithMetadata( "Group", kind.Group );
 
 		using ( builder.Scope() )
