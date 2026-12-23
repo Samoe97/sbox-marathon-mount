@@ -69,6 +69,6 @@ Game updates can move tags. Everything found by number (`GunRecords`, `GunSounds
 
 ## Licence
 
-[GPL-3.0 or later](LICENSE). It contains a port of [ooz](https://github.com/powzix/ooz) and parts of [ww2ogg](https://github.com/hcs64/ww2ogg): see [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
+[MIT](LICENSE). It contains parts of [ww2ogg](https://github.com/hcs64/ww2ogg): see [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
 
 Marathon is a trademark of Bungie, Inc. This is a fan project, not made, endorsed or supported by Bungie, Sony Interactive Entertainment or Facepunch Studios.

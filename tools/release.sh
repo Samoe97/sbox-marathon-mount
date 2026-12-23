@@ -18,7 +18,7 @@ Uninstall.bat takes it out again.
 By hand: copy the Marathon folder into s&box's "mounts" folder.
 
 Help, updates and source code: https://github.com/Samoe97/sbox-marathon-mount
-Licence: GPL-3.0 or later (LICENSE.txt).
+Licence: MIT (LICENSE.txt).
 '''
 crlf = lambda b: b.replace( b'\r\n', b'\n' ).replace( b'\n', b'\r\n' )
 with zipfile.ZipFile( f'release/{name}.zip', 'w', zipfile.ZIP_DEFLATED, compresslevel=9 ) as z:

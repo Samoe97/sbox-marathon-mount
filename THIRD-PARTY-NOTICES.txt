@@ -1,17 +1,11 @@
 Third-party code in the Marathon mount for s&box
 ================================================
 
-The mount as a whole is under the GNU General Public License, version 3 or later (see LICENSE).
+The mount is under the MIT License (see LICENSE).
 It contains work by others:
 
 
-1. ooz, Copyright (C) 2016 Powzix
-   https://github.com/powzix/ooz
-   Code/Tiger/Kraken.cs is a C# port of its Kraken decompressor.
-   Licence: GNU General Public License, version 3 or later (see LICENSE).
-
-
-2. ww2ogg, https://github.com/hcs64/ww2ogg
+1. ww2ogg, https://github.com/hcs64/ww2ogg
    Code/Audio/WwiseVorbis.cs follows its method, and Code/Audio/VorbisCodebooks.cs holds its
    packed codebooks (packed_codebooks_aoTuV_603.bin). Licence:
 
