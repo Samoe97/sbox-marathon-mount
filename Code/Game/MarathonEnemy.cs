@@ -68,8 +68,9 @@ public sealed class MarathonEnemy : BaseNpc
 		SetRelationship( Factions.Player, Disposition.Hostile );
 		SetRelationship( Factions.Ally, Disposition.Hostile );
 		SetRelationship( Factions.Citizen, Disposition.Hostile );
-		// The UESC and the anomalies fight each other as well.
-		SetRelationship( Faction == Factions.Enemy ? Factions.Monster : Factions.Enemy, Disposition.Hostile );
+		// The UESC, the anomalies and the runners fight each other as well.
+		foreach ( var other in new[] { Factions.Enemy, Factions.Monster, RunnerCatalog.Faction } )
+			if ( other != Faction ) SetRelationship( other, Disposition.Hostile );
 	}
 
 	protected override void OnStart()
@@ -79,30 +80,25 @@ public sealed class MarathonEnemy : BaseNpc
 		if ( IsProxy || Info is null ) return;
 		Shield = Info.Shield;
 		Barrier = Info.Barrier;
-		if ( Info.Role == EnemyRole.Turret ) Hang();
+		if ( Info.Role == EnemyRole.Turret ) Settle();
 		reaction = System.Random.Shared.Float( 0.4f, 0.8f );
 		nextSpecial = System.Random.Shared.Float( 2, 5 );
 		if ( Info.Clips.Spawn != 0 && Info.Role is EnemyRole.Husk or EnemyRole.Praetorian or EnemyRole.Compiler or EnemyRole.Queen ) Act( Info.Clips.Spawn );
 	}
 
-	/// <summary>A turret belongs under a ceiling; without one it stands where it was put.</summary>
-	void Hang()
+	/// <summary>A turret stands on its springy leg, upright, on the floor below where it was put.</summary>
+	void Settle()
 	{
-		// Whichever way it was put there, it hangs upright. One put on the ceiling itself stands on the
-		// floor below, as far as the rest of its brain can tell, and only its body is up there.
 		// It never walks, and the walking agent would pull it back to the ground it knows.
 		if ( GetComponent<NavMeshAgent>() is { } agent ) agent.Enabled = false;
 		WorldRotation = Rotation.FromYaw( WorldRotation.Yaw() );
 		SceneTraceResult Look( float from, float to ) => Scene.Trace.Ray( WorldPosition + Vector3.Up * from, WorldPosition + Vector3.Up * to ).IgnoreGameObjectHierarchy( GameObject ).WithoutTags( "npc", "player", "trigger" ).Run();
-		bool standing = Look( 4, -12 ) is { Hit: true, StartedSolid: false };
-		if ( !standing && Look( -6, -60 * Metre ) is { Hit: true, StartedSolid: false } floor ) WorldPosition = floor.HitPosition;
-		var up = Look( 40, standing ? 9 * Metre : 62 * Metre );
-		if ( !up.Hit ) return;
-		float height = up.HitPosition.z - WorldPosition.z - 14;
-		Body.LocalPosition = Vector3.Up * height;
-		foreach ( var c in GetComponentsInChildren<ManualHitbox>() ) (c.CenterA, c.CenterB) = (c.CenterA + Vector3.Up * height, c.CenterB + Vector3.Up * height);
-		foreach ( var c in GetComponentsInChildren<BoxCollider>() ) c.Enabled = false;
-		EyeHeight = height;
+		foreach ( float from in new[] { 12f, -6f } )
+		{
+			if ( Look( from, -60 * Metre ) is not { Hit: true, StartedSolid: false } floor ) continue;
+			WorldPosition = floor.HitPosition;
+			return;
+		}
 	}
 
 	// ---- senses ----
@@ -198,7 +194,7 @@ public sealed class MarathonEnemy : BaseNpc
 		if ( to.Length < 1 ) return;
 		float yaw = WorldRotation.Yaw(), off = MathX.DeltaDegrees( yaw, Rotation.LookAt( to ).Yaw() );
 		// Within the turn threshold the body twists instead of stepping round.
-		float slack = Moving.Length > 10 ? 5 : turningIn ? 4 : 30;
+		float slack = Moving.Length > 10 ? 5 : Info.Role == EnemyRole.Turret ? 1 : turningIn ? 4 : 30;
 		if ( MathF.Abs( off ) < slack ) { turningIn = false; return; }
 		turningIn = true;
 		float rate = Info.Role switch { EnemyRole.Compiler => 75, EnemyRole.Queen => 125, EnemyRole.Warden or EnemyRole.Praetorian or EnemyRole.Recruit => 120, _ => 210 };
@@ -234,6 +230,8 @@ public sealed class MarathonEnemy : BaseNpc
 		switch ( Info.Role )
 		{
 			case EnemyRole.Recruit: Gunner( dt, 8, 22, 0.8f ); break;
+			// An assassin has the shell's active camouflage; the other shells' abilities aren't made.
+			case EnemyRole.Runner: if ( Info.Shell == "Assassin" ) Ghost( dt ); else Gunner( dt, 6, 20, 1.2f ); break;
 			case EnemyRole.Assault: Gunner( dt, 5, 16, 1f ); break;
 			case EnemyRole.Warden: Slam( 6, 90 ); Gunner( dt, 3, 14, 1.4f ); break;
 			case EnemyRole.Ghost: Ghost( dt ); break;
@@ -571,14 +569,15 @@ public sealed class MarathonEnemy : BaseNpc
 		float soaked = MathF.Min( Shield, e.AcceptedDamage );
 		Shield -= soaked;
 		e.AcceptedDamage -= soaked;
+		if ( soaked > 0 && Shield <= 0 ) ShowShieldBreak( WorldPosition + Vector3.Up * 1.1f * Metre );
 	}
 
 	RealTimeUntil _nextStruck;
 	int _struck;
 
 	/// <summary>
-	/// Shows where a bullet or blow landed. What the game itself shows there runs on the graphics card and can't be read
-	/// (docs/effects.md), so these are s&amp;box's own: sparks for the robots, blood for the rest.
+	/// Shows where a bullet or blow landed: sparks for robots, squares of light while a shield holds, blood or gel for
+	/// the rest. The sound is s&amp;box's own.
 	/// </summary>
 	void Struck( DamageInfo hit )
 	{
@@ -587,17 +586,23 @@ public sealed class MarathonEnemy : BaseNpc
 		if ( _nextStruck ) _struck = 0;
 		if ( _struck++ >= 4 ) return;
 		_nextStruck = 0.04f;
-		ShowStruck( hit.Position, hit.Origin == default ? Vector3.Up : (hit.Origin - hit.Position).Normal );
+		ShowStruck( hit.Position, hit.Origin == default ? Vector3.Up : (hit.Origin - hit.Position).Normal, Shield > 0 );
 	}
 
 	[Rpc.Broadcast( NetFlags.HostOnly | NetFlags.Unreliable )]
-	void ShowStruck( Vector3 at, Vector3 towards )
+	void ShowStruck( Vector3 at, Vector3 towards, bool shielded )
 	{
 		if ( Application.IsDedicatedServer || Info is null ) return;
 		var surface = Surface.FindByName( Info.Group.Contains( "UESC" ) ? "metal" : "flesh" );
-		if ( surface is null ) return;
-		BaseCombatWeapon.ImpactEffect( new BaseCombatWeapon.ShotEffect( at, true, towards, GameObject, surface ) );
+		if ( surface?.SoundCollection.Bullet is { } sound && sound.IsValid() ) Sound.Play( sound, at );
+		HitBurst.Show( Scene, at, towards, shielded ? HitKind.Shield : HitBurst.Of( Info ) );
 	}
+
+	[Rpc.Broadcast( NetFlags.HostOnly | NetFlags.Unreliable )]
+	void ShowShieldBreak( Vector3 at ) => HitBurst.Show( Scene, at, Vector3.Up, HitKind.Shield, true );
+
+	[Rpc.Broadcast( NetFlags.HostOnly | NetFlags.Unreliable )]
+	void ShowDeath( Vector3 at ) => HitBurst.Show( Scene, at, Vector3.Up, HitBurst.Of( Info ), true );
 
 	/// <summary>How hard a hit falls on the barrier: 0 for one that gets past it, more on the weak point.</summary>
 	float Blocks( DamageInfo hit )
@@ -672,9 +677,11 @@ public sealed class MarathonEnemy : BaseNpc
 		{
 			EnemyProjectile.Blast( Scene, WorldPosition + Vector3.Up * 10, 4 * Metre, 60, GameObject, GameObject );
 			ShowBlast( WorldPosition + Vector3.Up * 10 );
+			ShowDeath( WorldPosition + Vector3.Up * 14 );
 			Leave( death, 0.05f );
 			return true;
 		}
+		ShowDeath( WorldPosition + Vector3.Up * 1.1f * Metre );
 		float time = Info is { Clips.Deaths.Length: > 0 } ? Act( System.Random.Shared.FromArray( Info.Clips.Deaths ), true ) : 0;
 		Leave( death, time + 12 );
 		return true;

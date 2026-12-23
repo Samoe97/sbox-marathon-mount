@@ -1,6 +1,14 @@
-# Where things stand (2026-12-22)
+# Where things stand (2026-12-23)
 
-Weapons, enemies, characters and props work and are in `build/Marathon`, and so are maps since 2026-12-22. The user has played maps in the normal game and found them working. What was changed after that (below: speed, memory, quality setting, Outpost at night, enemies' parts and hits, weapons list) has only been tried in the editor.
+Weapons, enemies, characters and props work and are in `build/Marathon`, and so are maps since 2026-12-22. The user has played maps in the normal game and found them working. The user has also found the spawn menus, icons, robot versions and kill feed working.
+
+New on 2026-12-23, tried in the editor only, not yet by the user:
+
+- **Looks:** new light, colour grading, bloom and drifting specks on every map (`maps.md`, "Sun, sky and air"). Matched by eye; the user may want them tuned (`MapLook` in `MapCatalog.cs`, tried out with `tools/look.cs`).
+- **Hits and deaths** made from the game's own pictures (`effects.md`, "Hits and deaths").
+- **162 runners** as NPCs, with their own headings in the spawn menu (`enemies.md`, "Runners"). About twenty skins are called "Unlisted NN": their names weren't found.
+- **Turrets** stand where they are put and face the right way.
+- **Hitches on Perimeter:** at a runner's pace 227 fps; over 40 ms 9 times in 30 s, worst 72 ms (before: 85 fps, 21 times, worst 117 ms). What is left comes every 6 s, when pieces are switched and the engine lists everything it draws anew.
 
 ## Setting up on another computer
 
@@ -25,7 +33,7 @@ Measured in the editor on a 32 GB computer. Private memory; an editor without a 
 | Outpost, low | 9.4 GB | 12.1 GB |
 | Dire Marsh, high | 10.6 GB | 12.7 GB (14.9 GB before) |
 
-Perimeter and Cryo Archive haven't been measured again; they were at 15 to 16 GB. Sanctuary took 9 GB. Low and medium have only been tried on Outpost (low).
+Perimeter takes 13 GB after a 40 s run. Cryo Archive takes 15 to 16 GB, and went past 21 GB while its materials were being prepared on a first visit, with other tests running. Sanctuary took 9 GB. Low and medium have only been tried on Outpost (low).
 On Dire Marsh the same flight went from 23 to 158 fps at a runner's speed and from 16 to 131-144 fps at 25 m/s. Outpost does 37 to 75 fps on high.
 
 What slows a map down is the engine setting up everything it draws anew, 50 to 80 ms each time. See "What costs a frame" in `maps.md`.
@@ -35,6 +43,12 @@ graphics card, and the mount can't make it let go. Collision and garbage from ma
 So `MapQuality.cs` changes how much is there, not how sharp it is.
 
 Still open:
+
+- **Changing maps many times in one session can crash the graphics driver** ("GPU Crash"). Seen on the second change once and on the fifth
+  another time; reloading one map did it on the 8th go, and on the 4th with the code of `cb02e96`, so it is older than the latest work. Keeping
+  models and materials 5 s longer (`MarathonMap.Retire`) may put it off but doesn't cure it. Both logs name the same invalid address,
+  `0x1801B8000`, read by drawing that hadn't begun, which points at the engine rather than at something freed too early. Next step: start
+  the editor with `-borealisvulkan-bufferaddresses`, as the log suggests. Until then restart s&box after a few maps.
 
 - **Changing from one large map to another** in the same session doesn't free the first one's memory quickly: Cryo to Perimeter reached
   20 GB, Perimeter to Dire Marsh 18.6 GB. Restart in between when working on them.

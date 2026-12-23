@@ -24,7 +24,7 @@ What a row is depends on the class of its data: scenery, terrain, collision, lig
   `SceneModelInstances`. Beyond the game's last level of detail comes an empty one, so the graphics card hides each copy by
   itself. Markings and glass are separate blended meshes in the same model.
 - **Streaming** (`MarathonMap.Survey`, `Show`, `Wish`): a piece is only made when the camera is within its reach, first without
-  its finest level, and again with it close by. It goes when far. An object only gets the copies in reach. Switching is done at most every 4 s,
+  its finest level, and again with it close by. It goes when far. An object only gets the copies in reach. Switching is done at most every 6 s,
   as the renderer takes new buffers each time; after a jump of 60 m or more it doesn't wait. Some pieces lack parts without their finest level.
 - **Ground** (`80808567`, `MapModels.Ground`): tiles with up to four tiling layers. A blend map per tile group says which
   layer shows; all of them share one atlas. `GroundBake` learns the layers of a material by running its shader with test
@@ -42,6 +42,12 @@ What a row is depends on the class of its data: scenery, terrain, collision, lig
   game's atmosphere materials are the same on every map and hold no colours; the running game fills them in.
   For Sanctuary and Cryo there was little to go by.
 - Outpost is played at night: a dim blue sun as the moon. Windows Central and the Fandom wiki describe it as dark.
+- **Grading** (`MapSceneLoader`, object "Grade"): a global volume with ACES tone mapping, more saturation (`MapLook.Vivid`) and bloom
+  (`MapLook.Glow`). It takes the place of the player's own tone mapping. Exposure is fixed, or the night on Outpost would be brightened away,
+  so brightness is set by the lights alone. More contrast, or saturation above about 1.2, turns the dark parts black.
+- **Motes** (`MapMotes.cs`): specks adrift round the viewer, in the colour of the haze. Ours, after the game's pictures.
+- **What was aimed for:** Perimeter cool blue haze over dark ground and bright paint; Dire Marsh milky grey-green air; Outpost deep blue night
+  with yellow and white standing out. Sanctuary and Cryo were only made as bright as before under the new tone mapping.
 - The sky is s&box's own atmosphere, lit by the sun's colour. A brighter sun makes a brighter sky.
 - **Not drawn**: the game's sky models, listed in `8080837C` (data class `80808378`; count at `0x08`, entries of `0x90` bytes from `0x80`: matrix,
   bounds, model at `+0x60`, order at `+0x64`): a cloud dome 18 km wide, something 110 km wide and many cloud cards. They are
@@ -83,8 +89,10 @@ The engine measures the world for its navigation mesh before the map is there, a
 The engine keeps a list of all it draws and uses it again as long as no object is added, removed or switched. If one is, it makes
 the whole list anew: 50 to 80 ms on a large map, the same for one object as for a thousand. So:
 
-- Finished models wait in `_arrivals` and go into the world together, when pieces are switched anyway (every 4 s at most, unless the camera was moved elsewhere).
+- Finished models wait in `_arrivals` and go into the world together, when pieces are switched anyway (every 6 s at most, unless the camera was moved elsewhere).
 - Lamps are never taken out of the world: ones that go out are kept to be used again. Moving and colouring a light costs nothing; removing one does.
+- What is taken out leaves its model and materials for another 5 s (`Retire`), as the graphics card may still be drawing them.
+- New materials take turns on the main thread, a millisecond or two a frame (`MapModels.Make`).
 - Above 12 m/s no finest levels are made. They follow once the player slows down.
 
 `tools/profile.sh` records a flight with the engine's profiler, and `tools/slowframe.py` says what its slowest frames were spent on.

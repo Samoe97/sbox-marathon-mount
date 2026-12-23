@@ -387,7 +387,8 @@ public sealed class MarathonMount : BaseGameMount
 		catch ( Exception ) { }
 
 		var models = _index.Gear.Select( g => g.Model ).Where( m => _named.Contains( m ) ).Concat( GunRecord.Parts ).Append( ArmsBody ).Distinct().Select( m => (Model: m, Look: 0, Owner: 0u, Enemy: (uint?)null) )
-			.Concat( EnemyCatalog.All.Select( k => (Model: k.Model, Look: k.Look, Owner: k.Looks, Enemy: (uint?)k.Version) ) ).ToArray();
+			.Concat( EnemyCatalog.All.Select( k => (Model: k.Model, Look: k.Look, Owner: k.Looks, Enemy: (uint?)k.Version) ) )
+			.Concat( EnemyCatalog.All.SelectMany( k => k.Pieces ?? [] ).Select( p => p.Model ).Distinct().Select( m => (Model: m, Look: 0, Owner: 0u, Enemy: (uint?)0) ) ).ToArray();
 		var done = new HashSet<(uint, bool, int)>();
 		int next = -1, left = models.Length;
 		for ( int w = 0; w < WarmWorkers; w++ )
@@ -754,7 +755,9 @@ public sealed class MarathonMount : BaseGameMount
 		foreach ( var (model, rig) in _index.Skinned )
 		{
 			// A gun is offered as a weapon.
-			var loader = new BodyModelLoader( model, rig );
+			// A runner comes whole, on the skeleton it was made for: several have the same number of bones.
+			var runner = RunnerCatalog.Of( model );
+			var loader = new BodyModelLoader( model, runner?.Skeleton ?? rig, pieces: runner?.Pieces );
 			if ( !_named.Add( model ) || !_index.Visible.Contains( model ) ) loader.Flags |= ResourceFlags.DeveloperOnly;
 			else count++;
 			context.Add( ResourceType.Model, $"characters/{model:x8}", loader );
@@ -792,7 +795,7 @@ public sealed class MarathonMount : BaseGameMount
 		foreach ( var kind in EnemyCatalog.All )
 		{
 			if ( !Packages.ContainsKey( TigerPackage.SplitTagHash( kind.Model ).Item1 ) ) continue;
-			context.Add( ResourceType.Model, $"enemies/{kind.Id}", new BodyModelLoader( kind.Model, kind.Skeleton, look: kind.Look, owner: kind.Looks, enemy: kind.Version ) );
+			context.Add( ResourceType.Model, $"enemies/{kind.Id}", new BodyModelLoader( kind.Model, kind.Skeleton, look: kind.Look, owner: kind.Looks, enemy: kind.Version, pieces: kind.Pieces ) );
 			AddSpawnable( context, "enemies", kind.Name, $"enemies/{kind.Id}", "npc", () => new EnemyPrefabLoader( kind ) );
 			EnemyItems.Add( (kind.Family, kind.Name, $"mount://marathon/enemies/{FileName( kind.Name )}.prefab") );
 		}

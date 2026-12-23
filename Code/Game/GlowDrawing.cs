@@ -48,14 +48,17 @@ internal sealed class GlowDrawing : SceneCustomObject
 	static Vertex At( Vector3 p, float u, float v ) => new() { Position = p, TexCoord0 = new Vector4( u, v, 0, 0 ), Color = Color32.White };
 	static Vector3 Rgb( Color c, float bright ) => new Vector3( c.r, c.g, c.b ) * bright;
 
-	void Facing( Vector3 at, float size, float turn, Style look )
+	void Facing( Vector3 at, float size, float turn, Style look, Vector4? part = null )
 	{
 		var view = (eye - at).Normal;
 		var right = Rotation.LookAt( view ).Right;
 		var up = right.Cross( view ).Normal;
 		var (sin, cos) = MathF.SinCos( turn );
 		var (x, y) = ((right * cos + up * sin) * size * 0.5f, (up * cos - right * sin) * size * 0.5f);
-		var (a, b, c, d) = (At( at - x - y, 0, 0 ), At( at + x - y, 1, 0 ), At( at + x + y, 1, 1 ), At( at - x + y, 0, 1 ));
+		// Pictures have their top at v 0. A part of one keeps its proportions.
+		var p = part ?? new Vector4( 0, 0, 1, 1 );
+		if ( part is not null ) (x, y) = (-x, y * (p.w - p.y) / (p.z - p.x)); // so that writing reads the right way round
+		var (a, b, c, d) = (At( at - x - y, p.x, p.w ), At( at + x - y, p.z, p.w ), At( at + x + y, p.z, p.y ), At( at - x + y, p.x, p.y ));
 		next.Add( ([a, b, c, a, c, d], look) );
 		bounds = bounds.AddPoint( at + new Vector3( size ) ).AddPoint( at - new Vector3( size ) );
 	}
@@ -63,6 +66,37 @@ internal sealed class GlowDrawing : SceneCustomObject
 	/// <summary>A round glow; sizes are in inches.</summary>
 	public void Glow( Vector3 at, float size, Color color, float bright, float time ) =>
 		Facing( at, size, 0, Look( 0, Rgb( color, bright ), 1, warp: Noise, scroll: new Vector4( 0, 0, 0.7f, time ), bend: 0.3f ) );
+
+	/// <summary>The colours of a spark, from burnt out to hottest.</summary>
+	const uint Heat = 0x80AAF268, Dot = 0x80A5CF30;
+
+	/// <summary>One of the game's effect pictures in light, eaten away as <paramref name="left"/> goes from 1 to 0.</summary>
+	/// <param name="ramp">Coloured by heat instead of by the tint alone.</param>
+	/// <param name="part">Which part of the picture: left, top, right, bottom.</param>
+	public void Burst( Vector3 at, float size, float turn, uint shape, Color color, float bright, float left, bool ramp = false, Vector4? part = null ) =>
+		Facing( at, size, turn, Look( 4, Rgb( color, bright ), left, shape, Heat, bend: ramp ? 1 : 0 ), part );
+
+	/// <summary>Many small round lights, drawn at once.</summary>
+	public void Specks( IReadOnlyList<(Vector3 At, float Size)> all, Color color )
+	{
+		if ( all.Count == 0 ) return;
+		var vertices = new Vertex[all.Count * 6];
+		for ( int i = 0; i < all.Count; i++ )
+		{
+			var (at, size) = all[i];
+			var x = (eye - at).Cross( Vector3.Up ).Normal * size;
+			var y = x.Cross( (eye - at).Normal );
+			var (a, b, c, d) = (At( at - x - y, 0, 0 ), At( at + x - y, 1, 0 ), At( at + x + y, 1, 1 ), At( at - x + y, 0, 1 ));
+			int o = i * 6;
+			(vertices[o], vertices[o + 1], vertices[o + 2], vertices[o + 3], vertices[o + 4], vertices[o + 5]) = (a, b, c, a, c, d);
+			bounds = bounds.AddPoint( at );
+		}
+		next.Add( (vertices, Look( 4, Rgb( color, 1 ), 1, Dot )) );
+	}
+
+	/// <summary>The same, as something wet that hides what is behind it.</summary>
+	public void Blot( Vector3 at, float size, float turn, uint shape, Color color, float left ) =>
+		Facing( at, size, turn, Look( 5, Rgb( color, 1 ), left, shape ) );
 
 	/// <summary>A blob of gel that is eaten away as <paramref name="left"/> goes from 1 to 0.</summary>
 	public void Splash( Vector3 at, float size, float turn, Color color, float bright, float left ) =>

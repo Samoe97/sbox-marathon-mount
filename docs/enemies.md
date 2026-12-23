@@ -1,6 +1,6 @@
 # Enemies
 
-21 enemies are listed in `Code/Resources/EnemyCatalog.cs`. `MarathonEnemy.cs` decides what they do, `EnemyAnimator.cs` moves them, `EnemyPrefabLoader.cs` builds them.
+21 enemies are listed in `Code/Resources/EnemyCatalog.cs`, and 162 runners (the player characters) in `RunnerCatalog.cs`. `MarathonEnemy.cs` decides what they do, `EnemyAnimator.cs` moves them, `EnemyPrefabLoader.cs` builds them.
 
 ## What is the game's and what is ours
 
@@ -31,7 +31,7 @@ The game's AI logic itself has not been read.
 | Commanders | tougher and quicker; the scout's blasts anyone who gets close |
 | Warden | boss: gold shield, slam, heavy gun |
 | Surveillance Drone | unarmed; follows you and calls patrols |
-| Turret | sees all round; hangs from a ceiling within 9 m, or from the one it is put on, otherwise sits on the ground |
+| Turret | sees all round; stands on what it is put on, or hangs from the ceiling it is put on |
 | Tick | runs at you and explodes |
 | Tick Queen | bites; burrows and comes up beside you |
 | Husk | shambles, then charges |
@@ -39,6 +39,17 @@ The game's AI logic itself has not been read.
 | Compiler | hovers, teleports, sends orbs that follow you |
 
 Blasts aren't marked as explosions: the sandbox mode would throw players across the map. They carry the tag `marathon_blast` instead.
+
+## Runners
+
+Nine shells with their skins, 162 in all: Assassin 24, Bishop 10, Destroyer 22, Recon 18, Rook 11, Sentinel 14, Thief 22, Triage 20, Vandal 21. They shoot, dodge and die with the game's own third-person clips.
+
+- **Body:** class `8080BAAD` lists components (`8080BADB`): body, then head and hair (`8080A322`). `BodyModelLoader` joins them (`Pieces`).
+- **Skeletons:** `11F9` Thief, `12FF` Triage, `1353` Recon, `1278` Destroyer, `154A` Vandal, `1425` Bishop, `1C35` one Triage body, `0D7A` shared by Assassin, Sentinel and Rook.
+- **Clips:** made for rig piece `C2D413D4` with 60 slots.
+- **Names of skins** were matched by eye to the pictures on marathondb.gg. Those not found there are called "Unlisted NN". The name Bishop for the newest shell comes from one site only (senseos.gg).
+- **Left out:** `80ABBFB7` (grey, no textures) and `80ABCE1D` (a second copy of a Destroyer).
+- **Ours:** their health, guns, how they fight, and which clips serve as flinches. Their abilities are not built.
 
 ## Rigs (tag class `8080BADB`)
 

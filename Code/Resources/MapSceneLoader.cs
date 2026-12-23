@@ -44,6 +44,14 @@ internal sealed class MapSceneLoader( MapKind kind ) : ResourceLoader<MarathonMo
 			Thing( "Air", 0, Rotation.Identity, "",
 				Part( "Sandbox.GradientFog", ("Color", Text( look.Far )), ("StartDistance", 15 * Metre), ("EndDistance", look.Clear * Metre), ("FalloffExponent", 0.9f), ("Height", 400 * Metre), ("VerticalFalloffExponent", 1f) ),
 				Part( "Sandbox.VolumetricFogVolume", ("Bounds", Json.ToNode( BBox.FromPositionAndSize( 0, 2400 * Metre ) )), ("Color", Text( look.Haze )), ("Strength", look.Thickness), ("FalloffExponent", 1f) ) ),
+			Thing( "Motes", 0, Rotation.Identity, "", Part( "Marathon.Game.MapMotes", ("Map", kind.Id) ) ),
+			// The players' cameras give way to a map with its own tone mapping. Exposure stays put, so that a map is as
+			// bright as it was made: finding its own would undo the night.
+			Thing( "Grade", 0, Rotation.Identity, "",
+				Part( "Sandbox.PostProcessVolume", ("SceneVolume", Json.ToNode( new Sandbox.Volumes.SceneVolume { Type = Sandbox.Volumes.SceneVolume.VolumeTypes.Infinite } )) ),
+				Part( "Sandbox.Tonemapping", ("__version", 3), ("Mode", "ACES"), ("AutoExposureEnabled", false), ("MinimumExposure", 1f), ("MaximumExposure", 1f) ),
+				Part( "Sandbox.ColorAdjustments", ("Saturation", look.Vivid) ),
+				Part( "Sandbox.Bloom", ("__version", 1), ("Strength", look.Glow), ("Threshold", 1f) ) ),
 		};
 		foreach ( var (at, yaw) in Host.MapSpawns( kind ) )
 			things.Add( Thing( "Spawn", at, Rotation.FromYaw( yaw ), "", Part( "Sandbox.SpawnPoint" ) ) );

@@ -28,7 +28,12 @@ bash tools/editor.sh
 | `run.sh npcs-shot.cs` | photographs that row; `out/npcs-shot.txt`: name, speed, direction, aim pitch (or x), aim yaw, view yaw |
 | `npcs-clips.sh kind out.png tag...` | an enemy playing given clips |
 | `run.sh fight.cs` | a fight on a flat arena; `out/fight.txt`: seconds, damage per hit to the enemies (0 for none), kinds |
-| `run.sh ceiling.cs` | a turret under a ceiling (run `fight.cs` first) |
+| `run.sh ceiling.cs` | an older check of a turret under a ceiling (run `fight.cs` first); from before turrets stayed where they are put |
+| `run.sh turret-shot.cs` | a turret on the floor and one under a ceiling, from the side and above; `out/turret.png` |
+| `run.sh runners-shot.cs` | one shell's skins side by side with their names; `out/shell.txt`: shell and the first to show; `out/runners.png` |
+| `bursts.sh` | film strips of every hit and death effect; `out/bursts.png` |
+| `run.sh hits-view.cs` | a recruit, a runner and a husk hit, then killed, as the player sees it; `out/hits-view.png` |
+| `run.sh refs.body` | which of the game's files name a tag, several steps up; `out/refs.txt`, see the script |
 | `run.sh turret.cs` | whether a turret notices and hits the player from every way it can be placed |
 | `jets.sh out.png "kind yaw distance sideways [clip seconds]" ...` | pictures of robots in the air, or in a clip, and what each jet is doing |
 | `run.sh jets-play.cs` | drops, hurts and kills robots and logs their jets |
@@ -41,6 +46,9 @@ bash tools/editor.sh
 | `run.sh map.cs` | opens the map named in `out/map.txt`: `perimeter`, `dire_marsh`, `outpost`, `cryo_archive` or `sanctuary`. Flies the player there, then puts them on the ground |
 | `run.sh map-shot.cs` | pictures of the open map; `out/map-shot.txt`: name x y z yaw pitch [fov], in metres. `python tools/sheet.py name...` puts them on one sheet |
 | `run.sh look.cs` | tries sun, sky, fog and haze on the open map; `out/look.txt`, see the script |
+| `try.sh look.txt name` | tries a look (file in `out/`, keys as in `look.cs`) and takes the `map-shot.txt` pictures with it, `out/<name>_*.png` |
+| `try-window.sh look.txt name` | the same in the player's real window, from the place in `out/window-shot.txt` (x y z yaw pitch); `out/w_<name>.png` |
+| `run.sh measure/hitches.cs` | runs over the open map for 40 s and says what the frames that stick out were spent on |
 | `run.sh map-fight.cs` | enemies on the open map; `out/map-fight.txt`: x y z, then kinds |
 | `run.sh map-shoot.cs` | shoots a wall and an enemy on Perimeter with the gun named in `out/map-shoot.txt` |
 | `run.sh spawns.cs` | finds places to spawn on the open map |
@@ -53,12 +61,14 @@ bash tools/editor.sh
 | `slowframe.py [from] [to] [count]` | what the slowest frames of that recording were spent on |
 | `measure/where.cs` | frame rate at a runner's speed and faster, by the engine's stages; also reads `out/fly.txt` |
 | `measure/memory.cs`, `measure/alive.cs` | what the graphics card's and the ordinary memory is filled with |
-| `measure/hits.cs` | hits a recruit, a tick and a husk and says which effects appeared |
+| `measure/hits.cs` | hits a recruit, a runner and a husk and says which effects appeared |
 | `editor.watch.ps1` | logs the editor's memory and closes it above 18 GB (`-Most`) or when the computer has less than 3 GB free (`-Left`). Run it next to the editor whenever a map is opened |
 | `build.sh` | writes `build/Marathon` from the open editor's code |
 
 **Pitfalls**
 
+- Changing maps several times in one session can crash the graphics driver (see `status.md`). Restart the editor every three or four maps.
+- Pictures from a second camera lack post-processing unless it is copied; `map-shot.cs` does that.
 - A hot compile unmounts the mount. Restart the editor before testing, and don't edit code while a test runs.
 - `map-shoot.cs` only holds the trigger briefly: charging guns such as the Ares RG don't fire in it.
 - Editor screenshots never show the crosshair layer. Use `hud.cs`.

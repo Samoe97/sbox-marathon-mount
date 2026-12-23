@@ -71,6 +71,7 @@ public sealed class MarathonMap : Component
 		if ( MapKind.Of( Map ) is not { } kind || MarathonMount.Current is not { } mount ) return;
 		_quality = MapQuality.Current;
 		_stop = new();
+		MapModels.Hurry = true;
 		var token = _stop.Token;
 		LoadingScreen.Title = $"Loading {kind.Title}";
 
@@ -121,6 +122,7 @@ public sealed class MarathonMap : Component
 		await GameTask.WhenAll( Enumerable.Range( 0, Workers ).Select( _ => Tiles() ) );
 		Report += $"all {_pieces.Count( p => p.Wanted )} pieces in sight of {_pieces.Length} after {clock.ElapsedMilliseconds} ms; ";
 		_loaded = _arriving = true;
+		MapModels.Hurry = false;
 		for ( int i = 0; i < Followers; i++ ) _ = Work( mount, token, true );
 		int rough = mount.RoughMaterials.Count;
 		async Task Refine() { while ( !token.IsCancellationRequested && await MapModels.Refine( mount, _refined.Enqueue ) ) { } }
@@ -257,9 +259,9 @@ public sealed class MarathonMap : Component
 	/// How far the camera goes before pieces are switched again, how much farther than they can be seen they are on, how much
 	/// farther than their finest level is seen they have it, and how much farther still they are kept (<see cref="MapQuality.Kept"/>).
 	/// </summary>
-	const float Step = 15 * Metre, Margin = 25 * Metre, DetailMargin = 35 * Metre;
-	/// <summary>Seconds between switching, while the map loads and after. A runner goes some 30 m in that time; what is late by that is small and far away.</summary>
-	const float SoonLoading = 1.5f, Soon = 4;
+	const float Step = 25 * Metre, Margin = 40 * Metre, DetailMargin = 45 * Metre;
+	/// <summary>Seconds between switching, while the map loads and after. A runner goes some 50 m in that time; what is late by that is small and far away.</summary>
+	const float SoonLoading = 1.5f, Soon = 6;
 	/// <summary>The camera has been put somewhere else: that can't wait.</summary>
 	const float Jump = 60 * Metre;
 	bool _loaded;
@@ -299,6 +301,8 @@ public sealed class MarathonMap : Component
 		_eye = eye;
 		foreach ( var arrival in _arrivals ) arrival();
 		_arrivals.Clear();
+		// The engine sets everything up anew after this anyway.
+		if ( _loaded ) Better();
 		_shown = _made;
 		_next = _loaded ? Soon : SoonLoading;
 		foreach ( var tile in _ground ) if ( !tile.RenderingEnabled ) tile.RenderingEnabled = true;
@@ -340,13 +344,13 @@ public sealed class MarathonMap : Component
 			else if ( piece.WantedFine && piece.Fine is null && !_rushing ) wished.Add( (nearest, piece, true) );
 			if ( !piece.WantedFine && piece.Fine is not null )
 			{
-				piece.Fine.Delete();
+				Retire( piece.Fine );
 				piece.Fine = null;
 			}
 			if ( piece.Object is null ) continue;
 			if ( !piece.Wanted )
 			{
-				piece.Object.Delete();
+				Retire( piece.Object );
 				piece.Object = null;
 				continue;
 			}
@@ -360,6 +364,20 @@ public sealed class MarathonMap : Component
 			if ( piece.Fine is not null && piece.Fine.RenderingEnabled != fine > 0 ) piece.Fine.RenderingEnabled = fine > 0;
 		}
 		_wished = new( wished.OrderBy( x => x.Away ).Select( x => (x.Piece, x.Fine) ) );
+	}
+
+	/// <summary>Models and materials of what was taken out of the world, and when they can go.</summary>
+	static readonly Queue<(RealTimeUntil Due, object Held)> _retired = new();
+
+	/// <summary>
+	/// Takes an object out of the world. Its model stays for some seconds: the graphics card may still be drawing the
+	/// last frames, and lost its way when a whole map was let go of at once.
+	/// </summary>
+	static void Retire( SceneObject made )
+	{
+		if ( made is null ) return;
+		_retired.Enqueue( (5, made.Model) );
+		made.Delete();
 	}
 
 	/// <summary>Gives an object only the copies seen with it. The renderer keeps room for every copy of what is on, seen or not.</summary>
@@ -407,9 +425,9 @@ public sealed class MarathonMap : Component
 	const float NavTile = 1024;
 	/// <summary>
 	/// Tiles made at once. The engine would make 23, but keeps what it works in for only two, and that takes some 50 MB each
-	/// where many floors lie above each other.
+	/// where many floors lie above each other. Gathering what stands in one also takes the main thread some 4 ms.
 	/// </summary>
-	const int NavTiles = 2;
+	const int NavTiles = 1;
 
 	/// <summary>
 	/// Keeps the navigation mesh up with the collision. The engine measures the world before the map is there and doesn't
@@ -528,14 +546,11 @@ public sealed class MarathonMap : Component
 	protected override void OnUpdate()
 	{
 		if ( Application.IsDedicatedServer ) { _ready.Clear(); return; }
+		while ( _retired.TryPeek( out var oldest ) && oldest.Due ) _retired.Dequeue();
 		var clock = System.Diagnostics.Stopwatch.StartNew();
 		Cost = default;
 		while ( clock.Elapsed.TotalMilliseconds < 6 && _ready.TryDequeue( out var add ) ) add();
-		if ( _loaded && _nextRefined && !_refined.IsEmpty )
-		{
-			while ( clock.Elapsed.TotalMilliseconds < 12 && _refined.TryDequeue( out var refine ) ) refine();
-			_nextRefined = Soon;
-		}
+		if ( _loaded && _nextRefined && !_refined.IsEmpty ) Better();
 
 		Cost.Made = clock.Elapsed.TotalMilliseconds;
 		if ( Scene.Camera is not { } camera ) return;
@@ -543,6 +558,14 @@ public sealed class MarathonMap : Component
 		Cost.Lit = clock.Elapsed.TotalMilliseconds;
 		Show( camera );
 		Cost.Shown = clock.Elapsed.TotalMilliseconds;
+	}
+
+	/// <summary>Puts better materials to use, as many as a frame can take.</summary>
+	void Better()
+	{
+		var clock = System.Diagnostics.Stopwatch.StartNew();
+		while ( clock.Elapsed.TotalMilliseconds < 6 && _refined.TryDequeue( out var refine ) ) refine();
+		_nextRefined = Soon * 1.5f;
 	}
 
 	/// <summary>Milliseconds since the start of the last update by when pieces were made, lamps lit and pieces switched, for tests.</summary>
@@ -553,7 +576,13 @@ public sealed class MarathonMap : Component
 		_stop?.Cancel();
 		if ( MarathonMount.Current is { } mount )
 		{
-			lock ( mount.MapMaterials ) mount.MapMaterials.Clear();
+			// Not at once, for the same reason as the models: a material nobody holds is emptied, even one being drawn.
+			lock ( mount.MapMaterials )
+			{
+				_retired.Enqueue( (5, mount.MapMaterials.ToArray()) );
+				mount.MapMaterials.Clear();
+			}
+			_retired.Enqueue( (5, mount.RoughMaterials.ToArray()) );
 			mount.RoughMaterials.Clear();
 		}
 		_ready.Clear();
@@ -561,11 +590,11 @@ public sealed class MarathonMap : Component
 		_refined.Clear();
 		foreach ( var piece in _pieces )
 		{
-			piece.Object?.Delete();
-			piece.Fine?.Delete();
+			Retire( piece.Object );
+			Retire( piece.Fine );
 		}
 		_pieces = [];
-		foreach ( var tile in _ground ) tile.Delete();
+		foreach ( var tile in _ground ) Retire( tile );
 		_ground.Clear();
 		foreach ( var light in _lamps ) light.Object?.Delete();
 		foreach ( var light in _outPoints.Concat( _outSpots ) ) light.Delete();
@@ -691,7 +720,7 @@ internal sealed class MapSolids
 	/// <summary>Squares where players start, which have to be there before they are.</summary>
 	readonly HashSet<(int X, int Y)> _kept = new();
 	const int Most = 4000;
-	const double Budget = 4;
+	const double Budget = 1.5;
 	float _lastFrame;
 	double _spent;
 
@@ -767,8 +796,7 @@ internal sealed class MapSolids
 			var middle = new Vector2( key.X + 0.5f, key.Y + 0.5f ) * Cell;
 			return places.Count == 0 ? float.MaxValue : places.Min( p => Vector2.Distance( new Vector2( p.x, p.y ) / Metre, middle ) );
 		}
-		foreach ( var (key, made) in _made.ToArray() )
-			if ( !_kept.Contains( key ) && Away( key ) > Far )
+		foreach ( var (key, made) in _made.Where( x => !_kept.Contains( x.Key ) && Away( x.Key ) > Far ).Take( 4 ).ToArray() )
 			{
 				made?.Destroy();
 				_made.Remove( key );

@@ -56,7 +56,9 @@ internal static class MapModels
 		bool coarse = !fine && solid.Any( p => (p.Levels & 2) != 0 ) && mesh.Parts.Any( p => p.Stage is Solid or Markings or Glass && p.Levels == 1 );
 		// Without the finest level, the second is seen in its place.
 		int Levels( StaticMesh.Part p ) => coarse ? p.Levels & ~1 | p.Levels >> 1 & 1 : p.Levels;
-		foreach ( var part in mesh.Parts.Where( p => p.Stage is Solid or Markings or Glass && Levels( p ) != 0 ) )
+		var kept = Worthwhile( mesh.Parts.Where( p => p.Stage is Solid or Markings or Glass ).Select( p => (Levels( p ), p.Primitive == 5 ? p.Count : p.Count / 3) ).ToArray(), coarse ? 1 : 0, last );
+		int seen = kept.Aggregate( 0, ( all, level ) => all | 1 << level );
+		foreach ( var part in mesh.Parts.Where( p => p.Stage is Solid or Markings or Glass && (Levels( p ) & seen) != 0 ) )
 		{
 			bool overlay = part.Stage != Solid;
 			float lift = part.Stage == Markings ? GearModelLoader.MarkingLift : 0;
@@ -69,15 +71,37 @@ internal static class MapModels
 			{
 				if ( await Material( mount, part.Material, overlay, paint ) is not { } material ) continue;
 				if ( Make( material, group, vertices.Length / 16, i => Vertex( mesh, vertices.Data, uvs, i, lift ) ) is not { } made ) continue;
-				for ( int level = 0; level <= last; level++ ) if ( (Levels( part ) >> level & 1) != 0 ) builder.AddMesh( made, level );
+				for ( int i = 0; i < kept.Count; i++ ) if ( (Levels( part ) >> kept[i] & 1) != 0 ) builder.AddMesh( made, i );
 				any = true;
 			}
 			_lists.Add( list );
 		}
 		if ( !any ) return null;
-		for ( int level = 1; level <= last; level++ ) builder.WithLodDistance( level, mesh.Distances[level - 1] * PerMetre );
-		if ( Ends( mesh, last ) > 0 ) builder.WithLodDistance( last + 1, mesh.Distances[last] * PerMetre );
+		for ( int i = 1; i < kept.Count; i++ ) builder.WithLodDistance( i, mesh.Distances[kept[i] - 1] * PerMetre );
+		if ( Ends( mesh, last ) > 0 ) builder.WithLodDistance( kept.Count, mesh.Distances[last] * PerMetre );
 		return (builder, coarse && mesh.Distances[0] > LeastDetail ? mesh.Distances[0] : 0);
+	}
+
+	/// <summary>
+	/// The levels of detail worth having. The renderer keeps a list entry for every level of every part of every model and goes
+	/// over all of them whenever anything is added or switched, so a level has to save a good share of the triangles before it.
+	/// </summary>
+	static List<int> Worthwhile( (int Levels, int Triangles)[] parts, int first, int last )
+	{
+		const float Saves = 0.6f;
+		const int Few = 200;
+		int Triangles( int level ) => parts.Where( p => (p.Levels >> level & 1) != 0 ).Sum( p => p.Triangles );
+		var kept = new List<int> { first };
+		int before = Triangles( first );
+		for ( int level = first + 1; level <= last; level++ )
+		{
+			int now = Triangles( level );
+			// An empty level hides the piece for a stretch; nothing may stand in for that.
+			if ( now > 0 && before > 0 && (before < Few || now > before * Saves) ) continue;
+			kept.Add( level );
+			before = now;
+		}
+		return kept;
 	}
 
 	/// <summary>A material, worked out on a worker thread and created on the main one; everyone else who needs it waits for the same.</summary>
@@ -91,10 +115,22 @@ internal static class MapModels
 	{
 		bool rough = await GameTask.RunInThreadAsync( () => mount.Prepare( hash, blended, paint, true ) );
 		await GameTask.MainThread();
+		// Each takes the main thread a millisecond or so, and a new corner of a map brings dozens at once.
+		while ( !Hurry && _frame == Time.Now && _spent > Budget ) await GameTask.Yield();
+		if ( _frame != Time.Now ) (_frame, _spent) = (Time.Now, 0);
+		var clock = System.Diagnostics.Stopwatch.StartNew();
 		var material = mount.Material( hash, blended, paint );
+		_spent += clock.Elapsed.TotalMilliseconds;
 		if ( rough && material is not null ) mount.RoughMaterials.Enqueue( (hash, blended, paint, material) );
 		return material;
 	}
+
+	/// <summary>While a map loads, nothing waits for the sake of a smooth picture.</summary>
+	public static bool Hurry;
+	/// <summary>Milliseconds a frame for making materials.</summary>
+	const double Budget = 1.5;
+	static float _frame;
+	static double _spent;
 
 	/// <summary>Works out one of the rough materials properly, and hands over what puts it to use on the main thread. False when there are none left.</summary>
 	public static async Task<bool> Refine( MarathonMount mount, Action<Action> done )

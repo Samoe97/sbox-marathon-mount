@@ -6,6 +6,7 @@ Reads Marathon (Steam app 3065800) from the player's own install and offers its 
 
 - **31 playable weapons** with the game's own models, attachments, dyes, hands, animations (idle, ready, fire, reloads, sprint, jump, land, walk, crouch, aim), sounds, crosshairs and sight reticles. Stats are the published ones. Rounds fly at the game's own speeds, and the Biotoxic Disinjector has its beam and its grenade (aim button).
 - **21 enemies**, the robots in the game's three ranks, that patrol, notice you and fight, with the game's bodies, clips, faces and looks (`docs/enemies.md` says what is the game's and what is ours).
+- **162 runners**: the nine player shells and their skins, as NPCs sorted by shell.
 - **Characters:** 379 skinned models are listed as plain models.
 - **Props:** about 2,270 are listed, coloured by the game's own shaders.
 
