@@ -799,8 +799,11 @@ internal sealed class MapSolids
 	MapSolids( float near ) => _near = near;
 	const int Workers = 8;
 
-	/// <summary>A shape where it stands; its axes include its scale.</summary>
-	readonly record struct Place( uint Shape, Vector3 X, Vector3 Y, Vector3 Z, Vector3 Origin );
+	/// <summary>A shape where it stands; its axes include its scale. A wide one is in every square it covers, each with its part of it.</summary>
+	readonly record struct Place( uint Shape, Vector3 X, Vector3 Y, Vector3 Z, Vector3 Origin, bool Wide = false )
+	{
+		public Vector3 At( Vector3 p ) => Origin + X * p.x + Y * p.y + Z * p.z;
+	}
 
 	MarathonMount _mount;
 	readonly List<Place> _ground = new();
@@ -860,6 +863,7 @@ internal sealed class MapSolids
 	public static MapSolids Read( MarathonMount mount, MapLayout layout, float near )
 	{
 		var solids = new MapSolids( near ) { _mount = mount };
+		var placed = new List<Place>();
 		foreach ( uint tag in layout.Solids )
 		{
 			var d = mount.ReadTag( tag );
@@ -867,17 +871,34 @@ internal sealed class MapSolids
 			foreach ( var p in HavokShape.Places( mount.ReadTag( TigerArray.U32( d, 0x58 ) ) ) )
 			{
 				if ( p.Shape >= count || TigerArray.U32( d, list + p.Shape * 4 ) is 0 or 0xFFFFFFFF ) continue;
-				var place = new Place( TigerArray.U32( d, list + p.Shape * 4 ), p.X * p.Scale.x, p.Y * p.Scale.y, p.Z * p.Scale.z, p.Origin );
-				// Ground is made in map coordinates, so it has no place of its own.
-				if ( p.Origin.IsNearZeroLength ) { solids._ground.Add( place ); continue; }
-				var key = Square( p.Origin );
-				if ( !solids._squares.TryGetValue( key, out var square ) ) solids._squares[key] = square = new();
-				square.Add( place );
+				placed.Add( new( TigerArray.U32( d, list + p.Shape * 4 ), p.X * p.Scale.x, p.Y * p.Scale.y, p.Z * p.Scale.z, p.Origin ) );
 			}
 			var (grounds, stands) = TigerArray.Of( d, 0x18 );
 			for ( int i = 0; i < grounds; i++ )
 				if ( mount.ReadTag( TigerArray.U32( d, stands + i * 4 ) ) is { } holder )
 					solids._ground.Add( new( TigerArray.U32( holder, 0x10 ), new( 1, 0, 0 ), new( 0, 1, 0 ), new( 0, 0, 1 ), Vector3.Zero ) );
+		}
+
+		var shapes = placed.Where( p => !p.Origin.IsNearZeroLength ).Select( p => p.Shape ).Distinct().ToArray();
+		var boxes = new BBox?[shapes.Length];
+		mount.InParallel( shapes.Length, i => boxes[i] = HavokShape.Box( mount.ReadTag( shapes[i] ) ) );
+		var sizes = shapes.Zip( boxes ).ToDictionary( x => x.First, x => x.Second );
+		foreach ( var place in placed )
+		{
+			// Ground is made in map coordinates, so it has no place of its own.
+			if ( place.Origin.IsNearZeroLength ) { solids._ground.Add( place ); continue; }
+			if ( sizes[place.Shape] is not { } size ) continue;
+			// Some floors reach hundreds of metres from their origin: going by that alone, they would be gone under a player's feet.
+			var covers = BBox.FromPoints( size.Corners.Select( place.At ) );
+			var (from, to, home) = (Square( covers.Mins ), Square( covers.Maxs ), Square( place.Origin ));
+			bool wide = from.X < home.X - 1 || from.Y < home.Y - 1 || to.X > home.X + 1 || to.Y > home.Y + 1;
+			if ( !wide ) (from, to) = (home, home);
+			for ( int x = from.X; x <= to.X; x++ )
+				for ( int y = from.Y; y <= to.Y; y++ )
+				{
+					if ( !solids._squares.TryGetValue( (x, y), out var square ) ) solids._squares[(x, y)] = square = new();
+					square.Add( place with { Wide = wide } );
+				}
 		}
 		return solids;
 	}
@@ -923,30 +944,61 @@ internal sealed class MapSolids
 		_ready = true;
 	}
 
+	/// <summary>A shape's triangles, or null if it can't be read.</summary>
+	HavokShape.Mesh Shape( uint tag )
+	{
+		if ( _shapes.TryGetValue( tag, out var mesh ) ) return mesh;
+		try { mesh = HavokShape.Read( _mount.ReadTag( tag ) ); }
+		catch ( Exception e ) { Log.Warning( $"Marathon: collision {tag:x8}: {e.Message}" ); }
+		if ( Interlocked.Add( ref _shapeIndices, mesh?.Indices.Count ?? 0 ) > MostShapeIndices )
+		{
+			_shapes.Clear();
+			Interlocked.Exchange( ref _shapeIndices, 0 );
+		}
+		return _shapes[tag] = mesh;
+	}
+
+	/// <summary>All triangles of these shapes in map coordinates; of the wide ones only those that touch the square.</summary>
+	(List<Vector3> Points, List<int> Indices) Gather( IReadOnlyList<Place> places, (int X, int Y)? key )
+	{
+		var points = new List<Vector3>();
+		var indices = new List<int>();
+		foreach ( var place in places )
+		{
+			if ( Shape( place.Shape ) is not { Indices.Count: > 0 } mesh ) continue;
+			if ( !place.Wide || key is not { } square )
+			{
+				int first = points.Count;
+				foreach ( var p in mesh.Points ) points.Add( place.At( p ) * Metre );
+				foreach ( int k in mesh.Indices ) indices.Add( first + k );
+				continue;
+			}
+			var (low, high) = (new Vector2( square.X, square.Y ) * Cell, new Vector2( square.X + 1, square.Y + 1 ) * Cell);
+			var numbers = new Dictionary<int, int>();
+			for ( int i = 0; i + 2 < mesh.Indices.Count; i += 3 )
+			{
+				Vector3 a = place.At( mesh.Points[mesh.Indices[i]] ), b = place.At( mesh.Points[mesh.Indices[i + 1]] ), c = place.At( mesh.Points[mesh.Indices[i + 2]] );
+				var (least, most) = (Vector3.Min( a, Vector3.Min( b, c ) ), Vector3.Max( a, Vector3.Max( b, c ) ));
+				if ( least.x > high.x || least.y > high.y || most.x < low.x || most.y < low.y ) continue;
+				for ( int k = i; k < i + 3; k++ )
+				{
+					if ( !numbers.TryGetValue( mesh.Indices[k], out int number ) )
+					{
+						numbers[mesh.Indices[k]] = number = points.Count;
+						points.Add( place.At( mesh.Points[mesh.Indices[k]] ) * Metre );
+					}
+					indices.Add( number );
+				}
+			}
+		}
+		return (points, indices);
+	}
+
 	async Task Make( Component map, string name, IReadOnlyList<Place> places, CancellationToken token, (int, int)? key )
 	{
 		var builders = await GameTask.RunInThreadAsync( () =>
 		{
-			var points = new List<Vector3>();
-			var indices = new List<int>();
-			foreach ( var place in places )
-			{
-				if ( !_shapes.TryGetValue( place.Shape, out var mesh ) )
-				{
-					try { mesh = HavokShape.Read( _mount.ReadTag( place.Shape ) ); }
-					catch ( Exception e ) { Log.Warning( $"Marathon: collision {place.Shape:x8}: {e.Message}" ); }
-					if ( Interlocked.Add( ref _shapeIndices, mesh?.Indices.Count ?? 0 ) > MostShapeIndices )
-					{
-						_shapes.Clear();
-						Interlocked.Exchange( ref _shapeIndices, 0 );
-					}
-					_shapes[place.Shape] = mesh;
-				}
-				if ( mesh is null || mesh.Indices.Count == 0 ) continue;
-				int first = points.Count;
-				foreach ( var p in mesh.Points ) points.Add( (place.Origin + place.X * p.x + place.Y * p.y + place.Z * p.z) * Metre );
-				foreach ( int k in mesh.Indices ) indices.Add( first + k );
-			}
+			var (points, indices) = Gather( places, key );
 			var chunks = new List<ModelBuilder>();
 			for ( int start = 0; start < indices.Count; start += Most * 3 )
 			{

@@ -89,6 +89,12 @@ A large map has some 37 million collision triangles. One body took 19 s and 2 GB
 rest is made in 12 m squares within 110 m (70 m on Cryo Archive) of players, enemies and the camera, in chunks of up to 4,000 triangles for at most
 4 ms a frame, and dropped at half as far again. Squares around the places to spawn are always kept.
 
+**A shape's origin says little about where it is.** Some floors reach hundreds of metres from it (up to 515 m on Dire Marsh). Version 1.0.0 filed
+each shape under the square of its origin, so such floors were missing or vanished under the player: in about 500 squares each on Perimeter, Dire
+Marsh and Outpost. A shape that reaches further than the squares next to its origin's is now in every square it covers, each with the triangles that touch it.
+
+Kinds of convex part in a shape file: `542` polytope, `592` rounded, `611` a single triangle that patches a gap. All name their points and faces alike.
+
 The engine measures the world for its navigation mesh before the map is there, and doesn't look again by itself.
 `MarathonMap` sets the bounds with an empty grid and makes squares one by one near enemies only. Without enemies there is no navigation mesh,
 which used to take over a gigabyte. Far squares are dropped again.

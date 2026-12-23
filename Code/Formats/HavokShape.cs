@@ -6,8 +6,10 @@ namespace Marathon.Formats;
 /// </summary>
 internal sealed class HavokShape
 {
-	const int Placed = 569, PlacedInside = 558, Convex = 542, Points = 28, Faces = 545, FaceIndices = 22,
+	const int Placed = 569, PlacedInside = 558, Convex = 542, Rounded = 592, Triangle = 611, Points = 28, Faces = 545, FaceIndices = 22,
 		MeshRoot = 596, Sections = 116, Primitives = 128, SharedIndices = 23, PackedPoints = 14, SharedPoints = 16;
+	/// <summary>All of them name their points and faces in the same way.</summary>
+	static bool IsConvex( int type ) => type is Convex or Rounded or Triangle;
 	const int PlacedSize = 0x70, SectionSize = 0x60;
 
 	readonly record struct Item( int Type, int At, int Count );
@@ -64,6 +66,15 @@ internal sealed class HavokShape
 			}
 	}
 
+	/// <summary>How far a shape reaches. Files with compressed triangles say so themselves; the others are small enough to read.</summary>
+	public static BBox? Box( byte[] d )
+	{
+		if ( d is null || Open( d ) is not { } file ) return null;
+		foreach ( var item in file._items )
+			if ( item.Type == MeshRoot ) return new BBox( TigerArray.Vector( d, item.At + 0x30 ), TigerArray.Vector( d, item.At + 0x40 ) );
+		return Read( d ) is { Points.Count: > 0 } mesh ? BBox.FromPoints( mesh.Points ) : null;
+	}
+
 	/// <summary>Everything solid in a shape file, as triangles.</summary>
 	public static Mesh Read( byte[] d )
 	{
@@ -76,12 +87,12 @@ internal sealed class HavokShape
 			for ( int i = 0; i < item.Count; i++ )
 			{
 				int at = item.At + i * PlacedSize, shape = BitConverter.ToInt32( d, at + 0x50 );
-				if ( shape <= 0 || shape >= file._items.Count || file._items[shape].Type != Convex ) continue;
+				if ( shape <= 0 || shape >= file._items.Count || !IsConvex( file._items[shape].Type ) ) continue;
 				Vector3 x = TigerArray.Vector( d, at ), y = TigerArray.Vector( d, at + 0x10 ), z = TigerArray.Vector( d, at + 0x20 ), origin = TigerArray.Vector( d, at + 0x30 ), scale = TigerArray.Vector( d, at + 0x40 );
 				file.AddConvex( mesh, shape, p => origin + x * (p.x * scale.x) + y * (p.y * scale.y) + z * (p.z * scale.z) );
 			}
 		}
-		else for ( int i = 0; i < file._items.Count; i++ ) if ( file._items[i].Type == Convex ) file.AddConvex( mesh, i, p => p );
+		else for ( int i = 0; i < file._items.Count; i++ ) if ( IsConvex( file._items[i].Type ) ) file.AddConvex( mesh, i, p => p );
 		file.AddSections( mesh );
 		return mesh;
 	}
@@ -155,7 +166,7 @@ internal sealed class HavokShape
 				return points[(!own, number)] = mesh.Points.Count - 1;
 			}
 
-			void Triangle( int a, int b, int c )
+			void Add( int a, int b, int c )
 			{
 				if ( a < 0 || b < 0 || c < 0 || a == b || b == c || a == c ) return;
 				mesh.Indices.Add( a ); mesh.Indices.Add( b ); mesh.Indices.Add( c );
@@ -166,8 +177,8 @@ internal sealed class HavokShape
 				int q = primitives.At + (firstPrimitive + i) * 4;
 				int a = _d[q], b = _d[q + 1], c = _d[q + 2], e = _d[q + 3];
 				if ( b == c && c == e ) continue; // stands for one of the convex shapes placed inside
-				Triangle( Point( a ), Point( b ), Point( c ) );
-				if ( e != c ) Triangle( Point( a ), Point( c ), Point( e ) );
+				Add( Point( a ), Point( b ), Point( c ) );
+				if ( e != c ) Add( Point( a ), Point( c ), Point( e ) );
 			}
 		}
 	}

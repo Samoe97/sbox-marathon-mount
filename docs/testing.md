@@ -58,6 +58,7 @@ bash tools/editor.sh
 | `run.sh menu-open.cs` | opens the real spawn menu; `out/menu-open.txt`: page and option (`WeaponsPage Marathon`, `NpcsPage Marathon`, `PropsPage Marathon Weapons`). `sbox-cli --call ui_screenshot` then takes a picture |
 | `run.sh toolbar.body` | picks up one of every gun and collects their toolbar icons in `out/toolbar.png`, then leaves six in the opened toolbar for a `ui_screenshot` |
 | `run.sh deaths.cs` | follows the deaths of the kinds in `out/kills.txt` on an open map, ten times a second, and lists bodies that rest on nothing |
+| `run.sh stand.cs` | puts the player on the floors listed in `out/spots_<map>.txt` and says which are not solid |
 | `run.sh fall.cs` | kills the kinds in `out/kills.txt` and says how the bodies come to rest; pictures in `out/map_c<n>.png` |
 | `run.sh kills.cs` | kills the kinds in `out/kills.txt` and says how soon and how often the kill feed shows each, and when the bodies go |
 | `profile.sh [seconds]` | flies over the open map with the engine's profiler on; `out/fly.txt`: x y z yaw speed (metres) |
