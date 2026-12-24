@@ -9,7 +9,7 @@ namespace Marathon.Formats;
 ///   0xA0  float3 position scale (applied to snorm16 positions), 0xB0 float3 position offset
 ///   0xC0  float2 texcoord scale, 0xC8 float2 texcoord offset
 ///   0xE0 / 0xF0  float3 bounds min / max
-/// Mesh (0x80 bytes): vb0..vb3 tag hashes, index buffer hash, ..., +0x20 parts table,
+/// Mesh (0x88 bytes): vb0..vb3 tag hashes, index buffer hash, ..., +0x20 parts table,
 ///   +0x30 u16 first part of each render stage (25: 24 stages and the end).
 /// Part (0x28 bytes, class 0x808087D1): material, u16 variant, u16 primitive (3 list, 5 strip),
 ///   index start, index count, ..., +0x21 LOD mask (bit 0 = highest detail).
@@ -68,7 +68,7 @@ public sealed class GearModel
 		var (meshCount, meshData) = Table( d, 0x10 );
 		for ( int i = 0; i < meshCount; i++ )
 		{
-			int o = meshData + i * 0x80;
+			int o = meshData + i * 0x88;
 			var mesh = new Mesh();
 			for ( int v = 0; v < 4; v++ ) mesh.VertexBuffers[v] = U32( d, o + v * 4 );
 			mesh.IndexBuffer = U32( d, o + 0x10 );

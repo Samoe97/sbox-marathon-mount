@@ -43,7 +43,7 @@ public sealed class MarathonMount : BaseGameMount
 
 	/// <summary>The runner body whose arms are shown in first person.</summary>
 	const uint ArmsBody = 0x80AB7E8C;
-	internal const string ArmsPath = "characters/first_person_arms";
+	internal const string ArmsPath = "arms/first_person";
 
 	readonly Dictionary<uint, Formats.TigerClip> _clips = new();
 	readonly Dictionary<uint, Dictionary<uint, Formats.GunMarkers.Marker>> _markers = new();
@@ -714,7 +714,7 @@ public sealed class MarathonMount : BaseGameMount
 
 	/// <summary>
 	/// Skinned gear models (runner bodies, used for first person too) become
-	/// "characters/{model}", rigged to the skeleton stored in the part that owns them.
+	/// "bodies/{model}", rigged to the skeleton stored in the part that owns them.
 	/// </summary>
 	void FindSkinned()
 	{
@@ -765,11 +765,11 @@ public sealed class MarathonMount : BaseGameMount
 			BodyModelLoader Loader() => new( model, runner?.Skeleton ?? rig, pieces: runner?.Pieces );
 			var loader = Loader();
 			// A runner is listed once, under its name. Add-ons that offer models as player models look for "character" in the path
-			// and make the title from its last part.
+			// and make the title from its last part. Everything else stays out of such a folder: most of it is only parts of a body.
 			if ( runner is not null ) context.Add( ResourceType.Model, $"characters/runners/{FileName( RunnerCatalog.Title( runner ) )}", Loader() );
 			if ( runner is not null || !_named.Add( model ) || !_index.Visible.Contains( model ) ) loader.Flags |= ResourceFlags.DeveloperOnly;
 			else count++;
-			context.Add( ResourceType.Model, $"characters/{model:x8}", loader );
+			context.Add( ResourceType.Model, $"bodies/{model:x8}", loader );
 		}
 		Log.Info( $"Marathon: registered {_index.Skinned.Count} skinned models, {count} of them shown" );
 	}

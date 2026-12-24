@@ -101,6 +101,41 @@ internal static class MapModels
 		return (builder, first > near && mesh.Distances[first - 1] > LeastDetail ? mesh.Distances[first - 1] : 0);
 	}
 
+	/// <summary>One of the plants of a patch, with its levels of detail and an empty one beyond the last.</summary>
+	/// <param name="first">The finest level to make, of three.</param>
+	/// <param name="end">How far away in metres it is last seen.</param>
+	public static async Task<ModelBuilder> Plant( MarathonMount mount, uint tag, int variant, PlantPatch.Plant plant, int first, float end )
+	{
+		var model = GearModel.Read( mount.ReadTag( tag ) );
+		var builder = Model.Builder.WithName( $"marathon_plant_{tag:x8}_{variant}" );
+		int levels = 0;
+		for ( int level = Math.Min( first, model.Meshes.Count - 1 ); level < model.Meshes.Count; level++ )
+		{
+			float from = levels == 0 ? 0 : level == 1 ? plant.Near : plant.Middle;
+			if ( levels > 0 && from >= end ) break;
+			var mesh = model.Meshes[level];
+			if ( mount.ReadTag( mesh.VertexBuffers[0] ) is not { } header || BufferHeader.VertexStride( header ) != PlantPatch.VertexSize || mount.ReadTagData( mesh.VertexBuffers[0] ) is not { } vertices || mount.ReadTagData( mesh.IndexBuffer ) is not { } indices ) return null;
+			bool wide = BufferHeader.Is32Bit( mount.ReadTag( mesh.IndexBuffer ) ), any = false;
+			foreach ( var part in mesh.Parts.Where( p => p.Stage == Solid && p.Group == variant ) )
+			{
+				if ( await Material( mount, part.Material ) is not { } material ) continue;
+				if ( Make( material, GearModelLoader.Triangles( indices, wide, part ), vertices.Length / PlantPatch.VertexSize, i =>
+				{
+					var (at, normal, uv) = PlantPatch.Vertex( model, vertices, i );
+					return new MapVertex( at * Metre, normal, uv );
+				} ) is not { } made ) continue;
+				builder.AddMesh( made, levels );
+				any = true;
+			}
+			if ( !any ) continue;
+			if ( levels > 0 ) builder.WithLodDistance( levels, from * PerMetre );
+			levels++;
+		}
+		if ( levels == 0 ) return null;
+		builder.WithLodDistance( levels, end * PerMetre );
+		return builder;
+	}
+
 	/// <summary>
 	/// The levels of detail worth having. The renderer keeps a list entry for every level of every part of every model and goes
 	/// over all of them whenever anything is added or switched, so a level has to save a good share of the triangles before it.

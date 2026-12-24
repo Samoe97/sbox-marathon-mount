@@ -19,7 +19,18 @@ Position w (s16 at vb0 +6) says how a vertex is skinned:
 
 A skin entry is 4 bytes: bone 0, bone 1, weight 0, weight 1 (out of 255). The stream is the mesh's fifth buffer (+0x18). Bone numbers are the skeleton's own.
 
-There is no separate first-person arms model. The hands are cut from a full runner body (`80AB7E8C`).
+There is no separate first-person arms model. The runner's hands are cut from a full runner body (`80AB7E8C`).
+
+### The player model's hands
+
+`Code/Game/PlayerHands.cs` shows the arms of the player's own model instead; `Code/Game/HandFit.cs` fits them. With `marathon_hands 1`, or on a body without the usual arm bones, the runner's are shown.
+
+- **Which body:** a whole body that an add-on has put on the player comes before the player's usual one, which such add-ons hide. It is looked for twice a second, with its clothes.
+- **How only the arms are seen:** the body is drawn a second time with every other bone at the shoulders and scaled to nothing. Clothes are merged onto it and follow.
+- **Bone names:** s&box's (`hand_R`, `finger_index_0_R`) and Source's (`ValveBiped.Bip01_R_Hand`). It needs upper arm, forearm, hand, and the first and third fingers' knuckles, on both sides.
+- **Pose:** each joint of the clip's pose is carried over by where it points and how the row of knuckles runs, both taken from the resting pose, so the two skeletons' axes and resting poses may differ.
+- **Size:** the arms are scaled until the palm is as long as the runner's. The knuckles are put where the runner's are.
+- **Upper arms:** the clips leave them out of view, so they are turned towards a shoulder 12 inches lower. That number is the mount's own.
 
 ## Clips (class `8080AE01`)
 

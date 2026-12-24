@@ -30,7 +30,7 @@ The first start after installing, or after a Marathon update, takes some seconds
 
 ## What's in it
 
-- **31 weapons** with the game's own models, animations, sounds, crosshairs and sights.
+- **31 weapons** with the game's own models, animations, sounds, crosshairs and sights. In first person they are held by the hands of your player model.
 - **21 enemies** that patrol, notice you and fight, the robots in three ranks.
 - **162 runners:** the nine shells and their skins, as NPCs.
 - **5 maps:** Perimeter, Dire Marsh, Outpost, Sanctuary and Cryo Archive.
@@ -43,6 +43,8 @@ The first start after installing, or after a Marathon update, takes some seconds
 | Marathon isn't in the spawn menu | Check that Marathon is installed through Steam on this computer, then restart s&box |
 | `Install.bat` can't find s&box | Start s&box once. If that doesn't help, install by hand (above) |
 | Maps stutter or run out of memory | Enter `marathon_map_quality 1` in the console, then load the map again. 1 is lightest, 4 is best looking, 0 chooses for your computer |
+| You want Marathon's own hands on the guns | Enter `marathon_hands 1` in the console. 0 goes back to your player model's |
+| The runners aren't in a player model add-on's list | Choose "Scan mounted game", then Marathon, in the add-on |
 | s&box crashes after several maps | Restart s&box after every few maps. This is a known problem |
 | Things are missing or broken after a Marathon update | The mount probably needs an update too: look for a new release |
 
@@ -69,6 +71,6 @@ Game updates can move tags. Everything found by number (`GunRecords`, `GunSounds
 
 ## Licence
 
-[MIT](LICENSE). It contains parts of [ww2ogg](https://github.com/hcs64/ww2ogg): see [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
+[MIT](LICENSE). The package reader is based on [tiger-pkg](https://github.com/v4nguard/tiger-pkg) by cohaereo and nblock, and the sound decoder on [ww2ogg](https://github.com/hcs64/ww2ogg) by Adam Gashlin: see [THIRD-PARTY-NOTICES.txt](THIRD-PARTY-NOTICES.txt).
 
 Marathon is a trademark of Bungie, Inc. This is a fan project, not made, endorsed or supported by Bungie, Sony Interactive Entertainment or Facepunch Studios.

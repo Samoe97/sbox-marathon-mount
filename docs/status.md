@@ -19,6 +19,8 @@ Weapons, enemies, characters, props and all five maps work in the normal game. W
 
 - Multiplayer.
 - Computers with less than 32 GB of memory.
+- The player model's hands with models from the Workshop. They were tried with s&box's human and citizen, runners, a robot and a character from another mount.
+- The Modular Player Model add-on's list since all other bodies were moved out of it (see `enemies.md`).
 
 ## Known problems
 
@@ -27,7 +29,7 @@ Weapons, enemies, characters, props and all five maps work in the normal game. W
   early. Keeping models and materials 5 s longer (`MarathonMap.Retire`) may put it off but doesn't cure it. Next step: start the editor with
   `-borealisvulkan-bufferaddresses`, as the log suggests. Until then, restart s&box after a few maps.
 - **Changing from one large map to another** doesn't free the first one's memory quickly: Cryo Archive to Perimeter reached 20 GB, Perimeter to Dire Marsh 18.6 GB.
-- **Cryo Archive:** its smaller pieces disappear at half the game's distance and only 70 m around is solid (`MapCatalog.cs`), to save memory. Metal
+- **Cryo Archive:** its smaller pieces disappear at half the game's distance (walls and floors only on performance) and only 70 m around is solid (`MapCatalog.cs`), to save memory. Metal
   gratings show rainbow-coloured blocks: one family of materials that share texture `80A5EB87` (80A82D37, 80A82CD6, 80A83517, 80A82E70 and
   others); `tools/measure/bakehash.body` helps to look into it.
 - **About twenty runner skins** are called "Unlisted NN", because their names aren't known.
@@ -45,7 +47,10 @@ Memory is the editor's private memory; the editor alone takes 7.4 to 8 GB of it.
 | Outpost | 93 | 73 ms | 8 | 11.1 GB |
 | Cryo Archive | 86 | 63 ms | 3 | 11.8 GB |
 
-Dire Marsh on low: 85 fps, worst 108 ms, 10 over 40 ms. Jumping between far places in quick succession piles up more: Outpost reached 12.9 GB that way.
+The table is from before plants and the light of rooms. Since then, with materials stored: Perimeter on performance 106 fps, worst 35 ms, 10.7 GB; on low, Dire Marsh 83 fps,
+with six frames over 33 ms, and Cryo Archive 50, with 19.
+
+Dire Marsh on low, before: 85 fps, worst 108 ms, 10 over 40 ms. Jumping between far places in quick succession piles up more: Outpost reached 12.9 GB that way.
 On performance a standing Perimeter takes about 1.6 GB, Dire Marsh 2.0 and Outpost 2.15; Outpost on high 4.2.
 
 What slows a map down is the engine setting up everything it draws anew, 50 to 80 ms each time. See "What costs a frame" in `maps.md`.
@@ -56,8 +61,9 @@ So `MapQuality.cs` changes how much is there, not how sharp it is.
 
 ## Left to do
 
-1. Skies: the game's cloud sheets, nebulae and rings (`8080837C`) aren't drawn. Sanctuary and Cryo Archive have a simpler sky than the other three maps.
+1. Skies: the game's cloud sheets, nebulae and rings (`8080837C`) aren't drawn.
 2. The known problems above.
 3. More testing of enemies on Cryo Archive, Sanctuary and Dire Marsh.
 4. Weapons: audio filters and reverb; three materials whose shaders the mount can't run; the end of the Outland's stock, which shows just before the scope view.
-5. Sharper large rocks, doors and containers.
+5. Sharper large rocks, doors, containers and water.
+6. Spawn places on Sanctuary that look into the haze.

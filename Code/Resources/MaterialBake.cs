@@ -13,7 +13,9 @@ namespace Marathon;
 internal sealed class MaterialBake
 {
 	/// <summary>Raise when the result of baking changes.</summary>
-	internal const int Version = 9;
+	internal const int Version = 13;
+	/// <summary>The input of how far a plant has faded in.</summary>
+	const int Fade = 12;
 	const int Tile = 64, Size = 256, FineSize = 512;
 
 	public uint Color = None, Normal = None;
@@ -361,7 +363,9 @@ internal sealed class MaterialBake
 			if ( row > 0 ) down = v.Select( x => x + row ).ToArray();
 		}
 		float[] zero = [0], one = [1];
-		var runner = new DxilRunner( shader, Tile, plan ) { Texture = textures };
+		// Plants are thinned out and darkened by a picture of the whole map's, which leaves them as they are where it is black.
+		bool plant = shader.Inputs.Any( x => x is { System: 0, Index: 0, Channels: 3 } ) && shader.Inputs.Any( x => x is { System: 0, Index: Fade } );
+		var runner = new DxilRunner( shader, Tile, plan ) { Texture = textures, Missing = plant ? 0 : 0.5f };
 		runner.Constants[0] = material.Constants;
 		if ( blended )
 		{
@@ -378,6 +382,14 @@ internal sealed class MaterialBake
 		runner.Inputs[5] = [u, v, zero, one];
 		runner.Inputs[6] = [zero, zero, one, one];
 		runner.Inputs[7] = [u, v, zero, one];
+		if ( plant )
+		{
+			// Plants have them in another order: texture coordinates, normal, tangent; then how far one has faded in, 1 to 257.
+			runner.Inputs[0] = [across, down, zero, zero];
+			runner.Inputs[1] = [zero, zero, one, zero];
+			runner.Inputs[2] = [one, zero, zero, one];
+			runner.Inputs[Fade] = [[257f]];
+		}
 		runner.Run();
 
 		float Out( int channel, int i, float missing ) => runner.Outputs[channel] is { } o ? o[o.Length == 1 ? 0 : i] is var x && float.IsFinite( x ) ? x : missing : missing;

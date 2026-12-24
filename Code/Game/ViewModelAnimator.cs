@@ -376,12 +376,28 @@ internal sealed class ViewModelAnimator
 		rig.Hold( gunTag, f );
 	}
 
-	/// <summary>Poses the arms round the gun, which must have been posed first; their renderer sits at the camera.</summary>
-	public void PoseArms( SkinnedModelRenderer arms, GunRig gun )
+	/// <summary>
+	/// Poses the arms round the gun, which must have been posed first; their renderer sits at the camera. They are the
+	/// player's own if there are any to pose, otherwise the runner's.
+	/// </summary>
+	public void PoseArms( SkinnedModelRenderer arms, GunRig gun, bool visible, GameObject viewModel, GameObject player, SkinnedModelRenderer playerBody )
 	{
-		if ( !arms.IsValid() || arms.Model is null || body is null || !hasPose ) return;
+		if ( !arms.IsValid() ) return;
+		if ( arms.Model is null || body is null || !hasPose )
+		{
+			arms.RenderOptions.Game = visible;
+			return;
+		}
 		HoldGun( gun );
 		ArmRig.Solve( body, held, bones );
+		hands ??= new PlayerHands( body, boneNames );
+		bool own = hands.Update( viewModel, player, playerBody );
+		arms.RenderOptions.Game = visible && !own;
+		if ( own )
+		{
+			hands.Pose( bones, visible );
+			return;
+		}
 		var modelBones = arms.Model.Bones;
 		for ( int i = 0; i < body.Count; i++ )
 		{
@@ -389,4 +405,6 @@ internal sealed class ViewModelAnimator
 			if ( bone is not null ) arms.SetBoneTransform( bone, new Transform( bones[i].Position * Scale, bones[i].Rotation ) );
 		}
 	}
+
+	PlayerHands hands;
 }

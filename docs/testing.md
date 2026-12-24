@@ -56,6 +56,7 @@ bash tools/editor.sh
 | `measure/` | frame times, memory and material timings on maps; `walk.cs` and `growlog.cs` are the main ones |
 | `run.sh menu.cs` | what the spawn menu lists for Marathon, and whether its order holds |
 | `run.sh menu-open.cs` | opens the real spawn menu; `out/menu-open.txt`: page and option (`WeaponsPage Marathon`, `NpcsPage Marathon`, `PropsPage Marathon Weapons`). `sbox-cli --call ui_screenshot` then takes a picture |
+| `run.sh hands.cs` | every gun in `out/chk.txt` (from, to) held and reloaded by the hands of the player's model; pictures in `out/hands`, and how many frames showed the runner's |
 | `run.sh toolbar.body` | picks up one of every gun and collects their toolbar icons in `out/toolbar.png`, then leaves six in the opened toolbar for a `ui_screenshot` |
 | `run.sh deaths.cs` | follows the deaths of the kinds in `out/kills.txt` on an open map, ten times a second, and lists bodies that rest on nothing |
 | `run.sh stand.cs` | puts the player on the floors listed in `out/spots_<map>.txt` and says which are not solid |
@@ -72,6 +73,7 @@ bash tools/editor.sh
 
 **Pitfalls**
 
+- The mount's console variables don't exist when it runs from the project's folder, only when it is installed. Set the property instead (`HandSettings.Hands`, `MapSettings.Quality`).
 - Changing maps several times in one session can crash the graphics driver (see `status.md`). Restart the editor every three or four maps.
 - Pictures from a second camera lack post-processing unless it is copied; `map-shot.cs` does that.
 - A hot compile unmounts the mount. Restart the editor before testing, and don't edit code while a test runs.

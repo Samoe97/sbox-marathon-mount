@@ -52,9 +52,8 @@ internal sealed class MapSceneLoader( MapKind kind ) : ResourceLoader<MarathonMo
 		var things = new List<JsonObject>
 		{
 			Thing( kind.Title, 0, Rotation.Identity, "world", Part( "Marathon.Game.MarathonMap", ("Map", kind.Id) ) ),
-			Thing( "Sun", 0, Rotation.From( 45, 0, 0 ), "light_directional", Part( "Sandbox.DirectionalLight", ("LightColor", Text( look.Sun )), ("Shadows", true), ("FogStrength", 0.35f) ),
-				Part( "Sandbox.AmbientLight", ("Color", Text( look.Shade )) ) ),
-			Thing( "Sky", 0, Rotation.Identity, "skybox", Part( "Sandbox.SkyBox2D", ("SkyMaterial", sky), ("SkyIndirectLighting", true) ) ),
+			Thing( "Sun", 0, Rotation.From( 45, 0, 0 ), "light_directional", Part( "Sandbox.DirectionalLight", ("LightColor", Text( look.Sun )), ("Shadows", true), ("FogStrength", 0.35f) ) ),
+			Thing( "Sky", 0, Rotation.Identity, "skybox", Part( "Sandbox.SkyBox2D", ("SkyMaterial", sky), ("SkyIndirectLighting", false) ) ),
 			Thing( "Air", 0, Rotation.Identity, "",
 				Part( "Sandbox.GradientFog", ("Color", Text( look.Far )), ("StartDistance", 15 * Metre), ("EndDistance", look.Clear * Metre), ("FalloffExponent", 0.9f), ("Height", 400 * Metre), ("VerticalFalloffExponent", 1f) ),
 				Part( "Sandbox.VolumetricFogVolume", ("Bounds", Json.ToNode( BBox.FromPositionAndSize( 0, 2400 * Metre ) )), ("Color", Text( look.Haze )), ("Strength", look.Thickness), ("FalloffExponent", 1f) ) ),

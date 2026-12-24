@@ -19,8 +19,8 @@ public sealed class Dxil
 	/// <summary>A constant: a number, a list of other values, or null where the value isn't constant.</summary>
 	public sealed record Constant( int Type, int Bits, int[] Parts, bool Undefined );
 
-	/// <summary>Input element: semantic index, first register and system value (0 for an ordinary TEXCOORD).</summary>
-	public readonly record struct Input( int Index, int Register, int System );
+	/// <summary>Input element: semantic index, first register, system value (0 for an ordinary TEXCOORD) and a bit for each channel it has.</summary>
+	public readonly record struct Input( int Index, int Register, int System, int Channels );
 
 	public readonly List<Type> Types = new();
 	public readonly List<Constant> Values = new();
@@ -60,7 +60,7 @@ public sealed class Dxil
 				for ( int e = 0; e < BitConverter.ToInt32( container, body ); e++ )
 				{
 					int o = body + 8 + e * 32;
-					inputs.Add( new Input( BitConverter.ToInt32( container, o + 8 ), BitConverter.ToInt32( container, o + 20 ), BitConverter.ToInt32( container, o + 12 ) ) );
+					inputs.Add( new Input( BitConverter.ToInt32( container, o + 8 ), BitConverter.ToInt32( container, o + 20 ), BitConverter.ToInt32( container, o + 12 ), container[o + 24] ) );
 				}
 		}
 		if ( shader is null ) throw new InvalidDataException( "no DXIL in the shader" );

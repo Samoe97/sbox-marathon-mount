@@ -2,7 +2,7 @@
 
 ## Packages
 
-Tiger engine packages, version 53 (as Destiny 2). A package is a set of patch files `{base}_{patch}.pkg`; the highest patch holds the header, and each 256 KiB block names the patch file it lives in. Blocks are AES-GCM encrypted and Kraken compressed. See `Code/Tiger`.
+Tiger engine packages, version 53 (as Destiny 2). A package is a set of patch files `{base}_{patch}.pkg`; the highest patch holds the header, and each 256 KiB block names the patch file it lives in. Blocks are AES-GCM encrypted and Kraken compressed. See `Code/Tiger`. The layout, the encryption and the keys are as described by [tiger-pkg](https://github.com/v4nguard/tiger-pkg).
 
 - **Tag hash:** `0x80800000 + (package id << 13) + entry index`. Other tags point at entries with it.
 - **64-bit hashes:** some references use a 64-bit hash instead; each package publishes the pairs it owns.

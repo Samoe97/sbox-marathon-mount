@@ -113,6 +113,8 @@ public sealed class DxilRunner
 	/// <summary>Replaces textures by their number and by where they are first read. For finding out what a shader does with each.</summary>
 	public Func<int, float, float, Image> Stand { get; init; }
 
+	/// <summary>What a texture that the material doesn't name gives.</summary>
+	public float Missing { get; init; } = 0.5f;
 	/// <summary>Inputs by TEXCOORD index: one array per channel.</summary>
 	public Dictionary<int, float[][]> Inputs { get; } = new();
 
@@ -510,7 +512,7 @@ public sealed class DxilRunner
 		var image = Find( a[1] );
 		if ( Stand is not null && Get( a[1] ).Resource is int number && IsNumber( a[4] ) ) image = Stand( number, Get( a[3] ).F[0], Get( a[4] ).F[0] );
 		if ( image is null || !IsNumber( a[4] ) || IsNumber( a[5] ) )
-			return new Value { F = [0], Parts = [Single( 0.5f ), Single( 0.5f ), Single( 0.5f ), Single( 1 ), Single( 0 )] };
+			return new Value { F = [0], Parts = [Single( Missing ), Single( Missing ), Single( Missing ), Single( 1 ), Single( 0 )] };
 
 		var u = Get( a[3] );
 		var v = Get( a[4] );

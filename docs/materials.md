@@ -15,6 +15,8 @@ The game compiles each material's colours into its pixel shader, so the texture 
 | `0x2C8` | the shader's constant buffer 0 |
 | `0x2E4` | a tag holding constant buffer 0 instead, when nothing in it ever changes (9 of 6,001 materials) |
 
+Plants' shaders take their inputs in another order: see [maps.md](maps.md).
+
 The shader writes three targets: colour; normal, whose length is the smoothness; and metalness (red) with light or occlusion (green, split at a half).
 
 ## What baking makes

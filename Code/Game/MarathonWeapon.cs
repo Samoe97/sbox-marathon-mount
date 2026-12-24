@@ -558,9 +558,8 @@ public sealed class MarathonWeapon : BaseCombatWeapon
 		}
 		if ( gunObject.IsValid() ) gunObject.LocalTransform = Anim.Gun;
 		if ( gunRig.IsValid() ) gunRig.Hidden = Scoped;
-		if ( arms.IsValid() ) arms.RenderOptions.Game = !Scoped;
 		Anim.PoseGun( gunRig );
-		Anim.PoseArms( arms, gunRig );
+		Anim.PoseArms( arms, gunRig, !Scoped, ViewModel, Holder?.GameObject, HolderRenderer );
 	}
 
 	/// <summary>The sight mounted on this gun, or 0.</summary>

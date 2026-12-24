@@ -104,6 +104,7 @@ public sealed class MarathonMap : Component
 		Report += $"ground by {clock.ElapsedMilliseconds} ms; ";
 		_ = Walk( _solids, token );
 		_lamps = layout.Lamps.Where( l => l.Reach > 0.3f ).Select( l => new Light { Lamp = l } ).ToArray();
+		_ = LightRooms( mount, layout.Rooms, kind.Look, token );
 		LoadingScreen.Title = $"Loading {kind.Title}: scenery";
 		_ = Draw( mount, layout, kind.Sight * _quality.Sight, _quality.Sizes, token );
 		// The engine cleans up its memory when the loading screen goes, and making all this leaves a lot to clean up.
@@ -139,10 +140,11 @@ public sealed class MarathonMap : Component
 		await GameTask.MainThread();
 		if ( token.IsCancellationRequested ) return;
 		blends.Create();
-		var pieces = await GameTask.RunInThreadAsync( () => Survey( mount, layout, share, sizes ) );
+		var (pieces, plants) = await GameTask.RunInThreadAsync( () => (Survey( mount, layout, share, sizes, _quality.Large ), Sow( mount, layout, _quality )) );
 		await GameTask.MainThread();
 		if ( token.IsCancellationRequested ) return;
 		_pieces = pieces;
+		_plants = plants;
 		_blends = blends;
 		_tiles = layout.Ground.Count;
 		Wish( spawn, 1 );
@@ -177,13 +179,12 @@ public sealed class MarathonMap : Component
 		}
 	}
 
-	/// <summary>Pieces of a larger radius than this, in metres, are seen from as far as in the game on every map: walls would leave holes.</summary>
-	const float Large = 5;
 
 	/// <summary>Every mesh of the map and from where it can be seen, without its geometry.</summary>
 	/// <param name="share">See <see cref="MapKind.Sight"/>.</param>
 	/// <param name="sizes">See <see cref="MapQuality.Sizes"/>.</param>
-	static Piece[] Survey( MarathonMount mount, MapLayout layout, float share, float sizes )
+	/// <param name="large">See <see cref="MapQuality.Large"/>.</param>
+	static Piece[] Survey( MarathonMount mount, MapLayout layout, float share, float sizes, float large )
 	{
 		var scenery = layout.Scenery.ToArray();
 		var pieces = new Piece[scenery.Length];
@@ -204,7 +205,7 @@ public sealed class MarathonMap : Component
 						Seen = new byte[places.Length],
 						Middle = box.Center,
 						Wide = box.Size.Length / 2,
-						Reach = (MathF.Min( sight.Reach == 0 ? float.MaxValue : sight.Reach * (radius > Large ? 1 : share), radius * sizes ) + radius) * Metre,
+						Reach = (MathF.Min( sight.Reach == 0 ? float.MaxValue : sight.Reach * (radius > large ? 1 : share), radius * sizes ) + radius) * Metre,
 					};
 				}
 				catch ( Exception e ) { Log.Warning( $"Marathon: map piece {scenery[i].Key:x8}: {e.Message}" ); }
@@ -270,7 +271,7 @@ public sealed class MarathonMap : Component
 	/// <summary>Models put in the world so far, and how many that were when they were last switched.</summary>
 	int _made, _shown;
 
-	bool Idle => _wished.IsEmpty && _wishedTiles.IsEmpty;
+	bool Idle => _wished.IsEmpty && _wishedTiles.IsEmpty && _wishedPlants.IsEmpty;
 
 	/// <summary>Makes what is wished for.</summary>
 	/// <param name="stays">Waits for more when there is nothing left to do.</param>
@@ -287,6 +288,11 @@ public sealed class MarathonMap : Component
 			if ( _wishedTiles.TryDequeue( out var tile ) )
 			{
 				await Ground( mount, tile );
+				continue;
+			}
+			if ( _wishedPlants.TryDequeue( out var plant ) )
+			{
+				await Grow( mount, plant );
 				continue;
 			}
 			if ( !_wished.TryDequeue( out var wish ) )
@@ -403,7 +409,10 @@ public sealed class MarathonMap : Component
 		_next = _loaded ? Soon : SoonLoading;
 		WishGround( eye );
 		// Levels of detail go by size on screen.
-		Wish( eye, Math.Clamp( Screen.Width / 1920 / MathF.Tan( MathX.DegreeToRadian( Math.Clamp( camera.FieldOfView, 60, 120 ) / 2 ) ), 1, _quality.Wide ) );
+		float wide = Math.Clamp( Screen.Width / 1920 / MathF.Tan( MathX.DegreeToRadian( Math.Clamp( camera.FieldOfView, 60, 120 ) / 2 ) ), 1, _quality.Wide );
+		Wish( eye, wide );
+		WishPlants( eye, wide );
+		WishRooms( eye );
 		_arriving = _jumped || _arriving && (!arrived || !Idle);
 		_jumped = false;
 	}
@@ -559,6 +568,189 @@ public sealed class MarathonMap : Component
 		}
 	}
 
+	/// <summary>One kind of plant of a patch, with its places sorted into squares.</summary>
+	sealed class Plant
+	{
+		public uint Model;
+		public int Variant;
+		public PlantPatch.Plant Kind;
+		public float End;
+		public Dictionary<(int X, int Y), List<Transform>> Squares = new();
+		public SceneModelInstances Object;
+		/// <summary>The squares <see cref="Object"/> shows.</summary>
+		public (int, int)[] Shown = [];
+		public volatile bool Wanted, Making, Empty;
+	}
+	Plant[] _plants = [];
+	/// <summary>Side of a square of plants.</summary>
+	const float PlantSquare = 16 * Metre;
+	readonly ConcurrentQueue<Plant> _wishedPlants = new();
+
+	/// <summary>Every kind of plant of the map, with its places.</summary>
+	static Plant[] Sow( MarathonMount mount, MapLayout layout, MapQuality quality )
+	{
+		var patches = layout.Plants.ToArray();
+		var sown = new List<Plant>[patches.Length];
+		mount.InParallel( patches.Length, p =>
+		{
+			sown[p] = new();
+			if ( PlantPatch.Read( mount.ReadTag( patches[p] ), mount.ReadTag, mount.ReadTagData ) is not { } patch ) return;
+			for ( int v = 0; v < patch.Plants.Count; v++ )
+			{
+				var kind = patch.Plants[v];
+				if ( kind.Count == 0 ) continue;
+				var plant = new Plant { Model = patch.Model, Variant = v, Kind = kind, End = kind.End * quality.Plants };
+				for ( int i = 0; i < kind.Count; i++ )
+				{
+					var place = patch.Place( kind.First + i );
+					place.Position *= Metre;
+					var square = ((int)MathF.Floor( place.Position.x / PlantSquare ), (int)MathF.Floor( place.Position.y / PlantSquare ));
+					if ( !plant.Squares.TryGetValue( square, out var there ) ) plant.Squares[square] = there = new();
+					there.Add( place );
+				}
+				sown[p].Add( plant );
+			}
+		} );
+		return sown.Where( x => x is not null ).SelectMany( x => x ).ToArray();
+	}
+
+	/// <summary>Puts the plants around the camera in the world, and asks for the models that are missing.</summary>
+	void WishPlants( Vector3 eye, float wide )
+	{
+		foreach ( var plant in _plants )
+		{
+			if ( plant.Empty ) continue;
+			float reach = plant.End * wide * Metre + _quality.Margin * Metre;
+			var near = plant.Squares.Keys.Where( s => Away( s ) < reach ).ToArray();
+			plant.Wanted = near.Length > 0;
+			if ( !plant.Wanted )
+			{
+				Retire( plant.Object );
+				plant.Object = null;
+				plant.Shown = [];
+				continue;
+			}
+			if ( plant.Object is null )
+			{
+				if ( plant.Making ) continue;
+				plant.Making = true;
+				_wishedPlants.Enqueue( plant );
+				continue;
+			}
+			if ( near.AsSpan().SequenceEqual( plant.Shown ) ) continue;
+			plant.Shown = near;
+			var places = new Transform[near.Sum( s => plant.Squares[s].Count )];
+			int n = 0;
+			foreach ( var square in near )
+			{
+				plant.Squares[square].CopyTo( places, n );
+				n += plant.Squares[square].Count;
+			}
+			plant.Object.SetInstances( places );
+			if ( !plant.Object.RenderingEnabled ) plant.Object.RenderingEnabled = true;
+		}
+		float Away( (int X, int Y) s ) => new Vector2( MathF.Max( 0, MathF.Abs( eye.x - (s.X + 0.5f) * PlantSquare ) - PlantSquare / 2 ), MathF.Max( 0, MathF.Abs( eye.y - (s.Y + 0.5f) * PlantSquare ) - PlantSquare / 2 ) ).Length;
+	}
+
+	/// <summary>Makes a plant's model.</summary>
+	async Task Grow( MarathonMount mount, Plant plant )
+	{
+		ModelBuilder builder = null;
+		try { builder = await MapModels.Plant( mount, plant.Model, plant.Variant, plant.Kind, _quality.PlantLevel, plant.End ); }
+		catch ( Exception e ) { Log.Warning( $"Marathon: plant {plant.Model:x8} {plant.Variant}: {e}" ); }
+		_ready.Enqueue( () =>
+		{
+			var model = builder is null ? null : MarathonMount.Holding( builder.Create() );
+			_made++;
+			_arrivals.Add( () =>
+			{
+				plant.Making = false;
+				plant.Empty = model is null;
+				if ( model is not null && plant.Wanted ) plant.Object = (SceneModelInstances)Prepare( new SceneModelInstances( Scene.SceneWorld, model ), false );
+			} );
+		} );
+	}
+
+	readonly List<SceneCubemap> _rooms = new();
+
+	/// <summary>Gives every room the light and the reflections the game made for it, and everything else light from the sky.</summary>
+	async Task LightRooms( MarathonMount mount, IReadOnlyList<RoomLight.Room> rooms, MapLook look, CancellationToken token )
+	{
+		var pictures = new (byte[] Data, bool Remade, float Strength)[rooms.Count];
+		var toSun = -(Scene.GetAllComponents<DirectionalLight>().FirstOrDefault()?.WorldRotation.Forward ?? Vector3.Down);
+		var open = new RoomLight.Open( look.Shade, look.Bounce, look.Sun * SunNearby, toSun );
+		var everywhere = await GameTask.RunInThreadAsync( () =>
+		{
+			mount.InParallel( rooms.Count, i =>
+			{
+				if ( mount.ReadTag( rooms[i].Picture ) is not { Length: >= 8 } header || BitConverter.ToInt32( header, 4 ) != RoomFormat || mount.ReadTagData( rooms[i].Picture ) is not { Length: RoomLight.Length } data ) return;
+				// The game's exposure adapts to a dark room; the mount's stays.
+				float strength = look.Rooms * rooms[i].Strength * MathF.Pow( MathF.Max( RoomLight.Brightness( data ), 0.004f ), RoomRange - 1 );
+				bool turned = rooms[i].Rotation.Forward.x < 0.9999f || rooms[i].Rotation.Up.z < 0.9999f, sky = RoomLight.Sky( data ) > LeastSky;
+				if ( turned || sky ) data = RoomLight.Remake( data, rooms[i].Rotation, sky ? open with { Above = open.Above * (1 / strength), Below = open.Below * (1 / strength), Sun = open.Sun * (1 / strength) } : null );
+				pictures[i] = (data, turned || sky, strength);
+			} );
+			return RoomLight.Make( open );
+		} );
+		await GameTask.MainThread();
+		if ( token.IsCancellationRequested || !this.IsValid() ) return;
+		if ( Cube( everywhere, true ) is { } all )
+		{
+			var made = new SceneCubemap( Scene.SceneWorld, all, BBox.FromPositionAndSize( 0, 20000 * Metre ) ) { Priority = -1 };
+			made.Tags.Add( "world" );
+			_rooms.Add( made );
+		}
+		for ( int i = 0; i < rooms.Count; i++ )
+		{
+			var (data, remade, strength) = pictures[i];
+			if ( data is null || Cube( data, remade ) is not { } texture ) continue;
+			var room = rooms[i];
+			var size = room.Box.Size;
+			var made = new SceneCubemap( Scene.SceneWorld, texture, new BBox( room.Box.Mins * Metre, room.Box.Maxs * Metre ) )
+			{
+				Transform = new Transform( room.Taken * Metre, room.Rotation ),
+				// Where boxes overlap, the smaller one knows better.
+				Priority = (int)(1e6f / (1 + size.x * size.y * size.z)),
+				Feathering = RoomEdge,
+				TintColor = Color.White * strength,
+				RenderingEnabled = false,
+			};
+			made.Tags.Add( "world" );
+			_rooms.Add( made );
+		}
+		WishRooms( Scene.Camera?.WorldPosition ?? Vector3.Zero );
+	}
+
+	/// <summary>Switches on the rooms nearest the camera.</summary>
+	void WishRooms( Vector3 eye )
+	{
+		var near = _rooms.Where( r => r.Priority >= 0 ).OrderBy( r => r.ProjectionBounds.ClosestPoint( r.Transform.PointToLocal( eye ) ).Distance( r.Transform.PointToLocal( eye ) ) ).ToArray();
+		for ( int i = 0; i < near.Length; i++ ) if ( near[i].RenderingEnabled != i < MostRooms ) near[i].RenderingEnabled = i < MostRooms;
+	}
+
+	/// <summary>The engine takes 256 at once, and those too many go missing where they are needed as well.</summary>
+	const int MostRooms = 160;
+
+	/// <param name="remade">Made by <see cref="RoomLight"/>; else as the game has it.</param>
+	static Texture Cube( byte[] data, bool remade )
+	{
+		int side = remade ? RoomLight.TurnedSide : RoomLight.Side;
+		// Without static usage the engine makes no compressed cube with levels.
+		return new TextureCubeBuilder().WithStaticUsage().WithSize( side, side ).WithFormat( remade ? ImageFormat.RGBA16161616F : ImageFormat.BC6H )
+			.WithMips( remade ? RoomLight.TurnedLevels : RoomLight.Levels ).WithData( data ).Finish();
+	}
+
+	/// <summary>A room with less sky than this, as a share of what is above, does without.</summary>
+	const float LeastSky = 0.06f;
+	/// <summary>How much of the sun's colour the sky around it adds to the light from there.</summary>
+	const float SunNearby = 0.06f;
+	/// <summary>BC6H, unsigned: a few pictures without light in them are in another format.</summary>
+	const int RoomFormat = 95;
+	/// <summary>How far, in units, a room's light fades into its neighbour's.</summary>
+	const float RoomEdge = 12;
+	/// <summary>How much of the difference between bright rooms and dark ones stays, 0 to 1.</summary>
+	const float RoomRange = 0.5f;
+
 	/// <summary>A lamp, and its light while it is lit.</summary>
 	sealed class Light
 	{
@@ -686,12 +878,16 @@ public sealed class MarathonMap : Component
 			Retire( piece.Fine );
 		}
 		_pieces = [];
+		foreach ( var plant in _plants ) Retire( plant.Object );
+		_plants = [];
 		foreach ( var tile in _ground )
 		{
 			Retire( tile.Object );
 			Retire( tile.Fine );
 		}
 		_ground.Clear();
+		foreach ( var room in _rooms ) room.Delete();
+		_rooms.Clear();
 		foreach ( var light in _lamps ) light.Object?.Delete();
 		foreach ( var light in _outPoints.Concat( _outSpots ) ) light.Delete();
 		_outPoints.Clear();
@@ -710,11 +906,14 @@ internal sealed class MapLayout
 	/// <summary>Tags that say what is solid (class 8080A66C).</summary>
 	public readonly HashSet<uint> Solids = new();
 	public readonly List<MapLamps.Lamp> Lamps = new();
+	public readonly List<RoomLight.Room> Rooms = new();
+	/// <summary>Tags of <see cref="PlantPatch"/>es.</summary>
+	public readonly HashSet<uint> Plants = new();
 	public readonly List<MapTable.Row> Things = new();
 	/// <summary>The way to the sun, at the time of day the map is played at.</summary>
 	public Vector3? Sun;
 
-	const uint SceneryHolder = 0x808082D5, GroundClass = 0x80808567, SolidClass = 0x8080A66C, LampClass = 0x8080854B, DayClass = 0x80808346, PathsClass = 0x80808349, PathClass = 0x8080ACD3;
+	const uint SceneryHolder = 0x808082D5, GroundClass = 0x80808567, SolidClass = 0x8080A66C, LampClass = 0x8080854B, RoomClass = 0x80807F4B, PlantClass = 0x8080857D, DayClass = 0x80808346, PathsClass = 0x80808349, PathClass = 0x8080ACD3;
 
 	/// <summary>
 	/// A map's day: the time it is played at (0x18, a share of the day) and a tag that names four paths (0x10). The first is the
@@ -770,6 +969,12 @@ internal sealed class MapLayout
 							break;
 						case MapTable.Lights:
 							if ( Find( row, LampClass ) is > 0 and var lamps ) layout.Lamps.AddRange( MapLamps.Read( mount.ReadTag( lamps ), mount.ReadTag, mount.ReadTagData ) );
+							break;
+						case MapTable.Rooms:
+							if ( Find( row, RoomClass ) is > 0 and var rooms ) layout.Rooms.AddRange( RoomLight.Read( mount.ReadTag( rooms ) ) );
+							break;
+						case MapTable.Plants:
+							if ( Find( row, PlantClass ) is > 0 and var plants ) layout.Plants.Add( plants );
 							break;
 						case DayClass:
 							layout.Sun = SunOf( mount, row );
