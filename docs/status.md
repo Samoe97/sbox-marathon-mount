@@ -17,7 +17,7 @@ Weapons, enemies, characters, props and all five maps work in the normal game. W
 
 ## Not tested
 
-- Multiplayer.
+- Multiplayer, breaking glass included.
 - Computers with less than 32 GB of memory.
 - The player model's hands with models from the Workshop. They were tried with s&box's human and citizen, runners, a robot and a character from another mount.
 - The Modular Player Model add-on's list since all other bodies were moved out of it (see `enemies.md`).
@@ -49,6 +49,9 @@ Memory is the editor's private memory; the editor alone takes 7.4 to 8 GB of it.
 
 The table is from before plants and the light of rooms. Since then, with materials stored: Perimeter on performance 106 fps, worst 35 ms, 10.7 GB; on low, Dire Marsh 83 fps,
 with six frames over 33 ms, and Cryo Archive 50, with 19.
+With water, glass, markings and twins, a run of 35 s over Dire Marsh on performance: 104 fps, 35 frames over 25 ms, 18 over 40, worst 112 ms
+(before the twins: 104, 35, 11 and 160). The worst frames are shorter, the number of slow ones is not lower. Cryo Archive, also on performance: 83 fps over 25 s, 10 frames over 40 ms, worst 72.
+Open: during a run the engine reads many model files on its worker threads. Models made in code do not cause it; the trigger is not known.
 
 Dire Marsh on low, before: 85 fps, worst 108 ms, 10 over 40 ms. Jumping between far places in quick succession piles up more: Outpost reached 12.9 GB that way.
 On performance a standing Perimeter takes about 1.6 GB, Dire Marsh 2.0 and Outpost 2.15; Outpost on high 4.2.
@@ -65,5 +68,5 @@ So `MapQuality.cs` changes how much is there, not how sharp it is.
 2. The known problems above.
 3. More testing of enemies on Cryo Archive, Sanctuary and Dire Marsh.
 4. Weapons: audio filters and reverb; three materials whose shaders the mount can't run; the end of the Outland's stock, which shows just before the scope view.
-5. Sharper large rocks, doors, containers and water.
-6. Spawn places on Sanctuary that look into the haze.
+5. Sharper large rocks, doors, containers and decals.
+6. Water: ripples from rain, scum and foam. Glass: the three kinds with a frame.

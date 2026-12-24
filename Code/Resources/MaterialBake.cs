@@ -8,20 +8,25 @@ namespace Marathon;
 /// need a picture of their own.
 ///
 /// The game's shaders write: 0 colour; 1 normal, its length holding the smoothness; 2 metalness in
-/// red and, in green, light given off (above a half) or occlusion (below).
+/// red, in green light given off (above a half) or occlusion (below), and in blue how much light shines through.
 /// </summary>
 internal sealed class MaterialBake
 {
 	/// <summary>Raise when the result of baking changes.</summary>
-	internal const int Version = 13;
+	internal const int Version = 14;
 	/// <summary>The input of how far a plant has faded in.</summary>
 	const int Fade = 12;
+	/// <summary>Less light through than this isn't worth drawing.</summary>
+	const float LeastThrough = 0.02f;
 	const int Tile = 64, Size = 256, FineSize = 512;
 
 	public uint Color = None, Normal = None;
 	public Vector3 Scale = Vector3.One, Offset;
 	public float Metalness, Smoothness, Glow = 0.5f;
 	public bool Cutout;
+	/// <summary>Share of the light that shines through, as through leaves, and whether it is a plant that moves in the wind.</summary>
+	public float Translucency;
+	public bool Sways;
 	/// <summary>Laid over what is behind it, by an opacity taken from the colour texture's alpha (or red) channel.</summary>
 	public bool Blended, OpacityInRed;
 	/// <summary>Made in a hurry, with pictures of a quarter of their size. Not stored.</summary>
@@ -48,6 +53,9 @@ internal sealed class MaterialBake
 	{
 		public readonly int Size = size;
 		public readonly float[][] Channels = Enumerable.Range( 0, 9 ).Select( _ => Borrow( size * size ) ).ToArray();
+		/// <summary>The mean of how much light shines through, and whether the shader is a plant's.</summary>
+		public float Through;
+		public bool Plant;
 
 		public static float[] Borrow( int length )
 		{
@@ -146,7 +154,7 @@ internal sealed class MaterialBake
 	}
 
 	/// <summary>Only what <see cref="Run"/> reads.</summary>
-	static DxilRunner.Plan PlanFor( Dxil shader ) => new( shader, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11] );
+	static DxilRunner.Plan PlanFor( Dxil shader ) => new( shader, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] );
 
 	/// <summary>Null when the shader can't be run.</summary>
 	/// <param name="fine">With a colour picture of twice the size, for labels on walls.</param>
@@ -203,6 +211,8 @@ internal sealed class MaterialBake
 			Metalness = small.Mean( Pixels.Metal ),
 			Smoothness = small.Mean( Pixels.Smooth ),
 			Glow = small.Mean( Pixels.Glow ),
+			Translucency = blended || small.Through < LeastThrough ? 0 : small.Through,
+			Sways = small.Plant && small.Through >= LeastThrough,
 			Scale = Vector3.Zero,
 			Offset = new Vector3( small.Mean( Pixels.Red ), small.Mean( Pixels.Green ), small.Mean( Pixels.Blue ) ),
 		};
@@ -391,6 +401,8 @@ internal sealed class MaterialBake
 			runner.Inputs[Fade] = [[257f]];
 		}
 		runner.Run();
+		to.Plant = plant;
+		if ( runner.Outputs[10] is { } through ) to.Through = Math.Clamp( through.Average( x => float.IsFinite( x ) ? x : 0 ), 0, 1 );
 
 		float Out( int channel, int i, float missing ) => runner.Outputs[channel] is { } o ? o[o.Length == 1 ? 0 : i] is var x && float.IsFinite( x ) ? x : missing : missing;
 		for ( int i = 0; i < u.Length; i++ )
@@ -454,10 +466,10 @@ internal sealed class MaterialBake
 		using var w = new BinaryWriter( stream );
 		w.Write( Color );
 		w.Write( Normal );
-		foreach ( var v in new[] { Scale.x, Scale.y, Scale.z, Offset.x, Offset.y, Offset.z, Metalness, Smoothness, Glow, OpacityScale, OpacityOffset } ) w.Write( v );
+		foreach ( var v in new[] { Scale.x, Scale.y, Scale.z, Offset.x, Offset.y, Offset.z, Metalness, Smoothness, Glow, OpacityScale, OpacityOffset, Translucency } ) w.Write( v );
 		w.Write( Surface );
 		foreach ( var v in new[] { MetalFit, SmoothFit, GlowFit } ) { w.Write( v.x ); w.Write( v.y ); }
-		foreach ( var v in new[] { Cutout, Blended, OpacityInRed, Hidden } ) w.Write( v );
+		foreach ( var v in new[] { Cutout, Blended, OpacityInRed, Hidden, Sways } ) w.Write( v );
 		foreach ( var file in new[] { ColorFile, NormalFile, SurfaceFile } )
 		{
 			w.Write( file?.Length ?? 0 );
@@ -484,6 +496,7 @@ internal sealed class MaterialBake
 			Glow = r.ReadSingle(),
 			OpacityScale = r.ReadSingle(),
 			OpacityOffset = r.ReadSingle(),
+			Translucency = r.ReadSingle(),
 			Surface = r.ReadUInt32(),
 			MetalFit = Fit(),
 			SmoothFit = Fit(),
@@ -492,6 +505,7 @@ internal sealed class MaterialBake
 			Blended = r.ReadBoolean(),
 			OpacityInRed = r.ReadBoolean(),
 			Hidden = r.ReadBoolean(),
+			Sways = r.ReadBoolean(),
 			ColorFile = File(),
 			NormalFile = File(),
 			SurfaceFile = File(),

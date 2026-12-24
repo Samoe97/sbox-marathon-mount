@@ -10,4 +10,4 @@ for x in sorted(f,key=lambda x:-x["DurationMs"])[:int(n)]:
     a=x["StartMs"]; s=call("profiler_timeline",{"startMs":a,"endMs":a+x["DurationMs"],"minMs":1.2,"limit":3000}); s=next(v for v in s.values() if isinstance(v,list) and v and 'SpanIndex' in v[0])
     print(f"--- {x['DurationMs']:.0f} ms at {a:.0f}")
     for y in sorted(s,key=lambda y:(y["ThreadKey"],y["StartMs"])):
-        if y["SelfMs"]>1.2: print(f"  thread {y['ThreadKey']:<11} +{y['StartMs']-a:6.1f} {y['SelfMs']:6.1f} own {y['DurationMs']:6.1f}  {y['Name']}")
+        if (y["SelfMs"] or 0)>1.2: print(f"  thread {y['ThreadKey']:<11} +{y['StartMs']-a:6.1f} {y['SelfMs']:6.1f} own {y['DurationMs']:6.1f}  {y['Name']}")

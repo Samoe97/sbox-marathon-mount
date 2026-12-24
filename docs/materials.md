@@ -61,6 +61,11 @@ The stack program's operation `0x63` + u32 reads a named value. The mount sets t
 
 Glass and light also need the frame's buffers: buffer 13 register 1 is the exposure (1), buffer 3 register 15 fades things near the camera (0, 1).
 
+## Leaves
+
+Target 2's blue is how much light comes through, for leaves and grass between 0.16 and 0.48, at most 0.8. `MaterialBake` keeps its middle value for materials
+of plants, and `marathon.shader` (`Leaf`) lights them from behind with it. `Sways` bends them in a wind that is the mount's own: the game does it in the vertex shader with numbers it fills in as it runs.
+
 ## Traps
 
 - **Materials made in code get emptied** (black and red squares) when nothing managed refers to them, even while a model is drawn with them. `MarathonMount.Holding` makes each model hold on to its own. `tools/bench.cs` followed by looking at the models again shows the fault; `tools/keep.cs` alone does not.

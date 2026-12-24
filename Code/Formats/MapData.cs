@@ -25,7 +25,7 @@ internal static class TigerArray
 internal static class MapTable
 {
 	/// <summary>The kinds of data block.</summary>
-	public const uint Scenery = 0x808085B0, Terrain = 0x80808563, Lights = 0x80808335, Collision = 0x8080A66A, Rooms = 0x80807F46, Plants = 0x808085AA;
+	public const uint Scenery = 0x808085B0, Terrain = 0x80808563, Lights = 0x80808335, Collision = 0x8080A66A, Rooms = 0x80807F46, Plants = 0x808085AA, Water = 0x8080819C;
 	const int RowSize = 0x90;
 
 	/// <param name="Entity">The placed object's 64-bit name.</param>

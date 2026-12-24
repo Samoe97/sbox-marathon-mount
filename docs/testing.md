@@ -49,6 +49,8 @@ bash tools/editor.sh
 | `run.sh look.cs` | tries sun, sky, planets, lamps, fog and haze on the open map; `out/look.txt`, see the script |
 | `try.sh look.txt name` | tries a look (file in `out/`, keys as in `look.cs`) and takes the `map-shot.txt` pictures with it, `out/<name>_*.png` |
 | `try-window.sh look.txt name` | the same in the player's real window, from the place in `out/window-shot.txt` (x y z yaw pitch); `out/w_<name>.png` |
+| `run.sh measure/switch.cs` | does each part of switching pieces on its own and lists the frames that follow; `twins.cs`, `newmodels.cs` and `plain.cs` measure what the engine does with changes |
+| `run.sh glass-shoot.cs` | shoots the nearest pane of glass with the gun in `out/map-shoot.txt`, `out/glass-shoot.png` |
 | `run.sh measure/hitches.cs` | runs over the open map for 40 s and says what the frames that stick out were spent on |
 | `run.sh map-fight.cs` | enemies on the open map; `out/map-fight.txt`: x y z, then kinds |
 | `run.sh map-shoot.cs` | shoots a wall and an enemy on Perimeter with the gun named in `out/map-shoot.txt` |

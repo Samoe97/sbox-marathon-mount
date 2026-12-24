@@ -12,6 +12,8 @@ public struct MarathonSurface : ISurface
 {
 	[Feature, AlphaTest] bool Cutout;
 	[Feature, Blend( BlendMode.Alpha )] bool Blended;
+	[Feature, TwoSided] bool Leaf;     // light shines through: seen from both sides, and lit from behind
+	[Feature] bool Sways;              // grass and plants, bent by the wind the more the higher above their place
 	[Opacity] Texture2D Color;
 	Texture2D Normal;
 	Texture2D Surface;
@@ -33,6 +35,8 @@ public struct MarathonSurface : ISurface
 	float OpacityInRed;
 	float OpacityScale;
 	float OpacityOffset = 1;
+	float Pane;          // 1 for panes of glass: clearer looked at straight on than at a slant. The mount's own, the opacity is baked for one angle
+	float Translucency;   // the share of light that comes through a leaf, as the game's shaders give it
 
 	public void Evaluate( SurfaceInput i, inout SurfaceOutput o )
 	{
@@ -59,6 +63,12 @@ public struct MarathonSurface : ISurface
 			tangentV = cross( i.Normal, tangentU );
 		}
 		o.Normal = TransformNormal( normalTs, i.Normal, tangentU, tangentV );
+
+		if ( Pane > 0.5 )
+		{
+			float slant = 1.0 - saturate( abs( dot( o.Normal, i.View ) ) );
+			o.Opacity *= lerp( 0.4, 1.0, slant * slant * slant );
+		}
 
 		o.Roughness = BaseRoughness;
 		o.Metalness = BaseMetalness;
@@ -94,5 +104,26 @@ public struct MarathonSurface : ISurface
 		o.Emission = o.Albedo * light * GlowStrength;
 		o.Albedo *= 1.0 - light;
 		if ( SurfaceLayout > 1.5 ) o.AmbientOcclusion = saturate( glow * 2.0 + 0.03 );
+		if ( Leaf )
+		{
+			o.Transmission = o.Albedo * saturate( Translucency * 2.0 );
+			o.BackfaceTransmission = true;
+			// Thin blades melt away in the small mips: let more of them stand far off.
+			if ( Cutout ) o.Opacity *= i.AlphaReference / lerp( i.AlphaReference, 0.3, saturate( (i.ViewDistance - 400.0) / 1600.0 ) );
+		}
+	}
+
+	// The wind is the mount's own: gusts that run over the ground, and a quicker flutter.
+	public void Vertex( inout WorldVertexInput v, inout NoVaryings values )
+	{
+		if ( !Sways ) return;
+		float height = max( v.Position.z - v.ObjectOrigin.z, 0.0 );
+		float2 wind = float2( 0.8, 0.6 );
+		float along = dot( v.ObjectOrigin.xy, wind );
+		float gust = sin( v.Time * 1.1 - along * 0.006 ) * 0.5 + sin( v.Time * 0.37 - along * 0.0021 ) * 0.5 + 0.5;
+		float flutter = sin( v.Time * 3.7 + dot( v.Position.xy, float2( 0.11, 0.13 ) ) + along * 0.05 );
+		// A knee-high blade moves some 5 cm, and nothing over 15.
+		float bend = min( height * height * 0.003, 6.0 );
+		v.Position.xy += wind * bend * gust + float2( -wind.y, wind.x ) * bend * flutter * 0.25;
 	}
 }

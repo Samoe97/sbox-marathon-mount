@@ -21,7 +21,7 @@ internal static class MapModels
 	/// <param name="fine">With the levels of detail that are only seen from close by. They hold most of a map's triangles, so pieces are first
 	/// made without: the next level stands in for them.</param>
 	/// <returns>The piece, and within how many metres it should be made again with its finest level (0 for never).</returns>
-	public static async Task<(ModelBuilder Builder, float Detail)?> Scenery( MarathonMount mount, uint tag, bool fine )
+	public static async Task<(ModelBuilder Builder, ModelBuilder Clear, float Detail)?> Scenery( MarathonMount mount, uint tag, bool fine )
 	{
 		var mesh = StaticMesh.Read( mount.ReadTag( tag ), mount.ReadTag );
 		if ( mesh is null ) return null;
@@ -55,13 +55,14 @@ internal static class MapModels
 	/// <summary>A finest level that ends nearer than this, in metres, isn't made at all. The mount's own limit; about half of them end at 1 m.</summary>
 	const float LeastDetail = 2;
 
-	static async Task<(ModelBuilder Builder, float Detail)?> Scenery( MarathonMount mount, uint tag, StaticMesh mesh, bool fine, Func<uint, (byte[] Data, int Length)> Buffer )
+	static async Task<(ModelBuilder Builder, ModelBuilder Clear, float Detail)?> Scenery( MarathonMount mount, uint tag, StaticMesh mesh, bool fine, Func<uint, (byte[] Data, int Length)> Buffer )
 	{
 		var solid = mesh.Parts.Where( p => p.Stage == Solid && p.Levels != 0 ).ToArray();
 		if ( solid.Length == 0 ) return null;
 		int last = Enumerable.Range( 0, 8 ).Last( i => solid.Any( p => (p.Levels >> i & 1) != 0 ) );
 		var builder = Model.Builder.WithName( $"marathon_scenery_{tag:x8}" );
-		bool any = false;
+		var clear = Model.Builder.WithName( $"marathon_clear_{tag:x8}" );
+		bool any = false, anyClear = false;
 		// The first level that is still seen from this far away. Those before it are left out, and it is seen from right before the piece.
 		int From( float least )
 		{
@@ -90,15 +91,105 @@ internal static class MapModels
 			{
 				if ( await Material( mount, part.Material, overlay, paint ) is not { } material ) continue;
 				if ( Make( material, group, vertices.Length / 16, i => Vertex( mesh, vertices.Data, uvs, i, lift ) ) is not { } made ) continue;
-				for ( int i = 0; i < kept.Count; i++ ) if ( (Levels( part ) >> kept[i] & 1) != 0 ) builder.AddMesh( made, i );
-				any = true;
+				bool through = material.GetFeature( "F_BLENDED" ) != 0;
+				for ( int i = 0; i < kept.Count; i++ ) if ( (Levels( part ) >> kept[i] & 1) != 0 ) (through ? clear : builder).AddMesh( made, i );
+				any |= !through;
+				anyClear |= through;
 			}
 			_lists.Add( list );
 		}
-		if ( !any ) return null;
-		for ( int i = 1; i < kept.Count; i++ ) builder.WithLodDistance( i, mesh.Distances[kept[i] - 1] * PerMetre );
-		if ( Ends( mesh, last ) > 0 ) builder.WithLodDistance( kept.Count, mesh.Distances[last] * PerMetre );
-		return (builder, first > near && mesh.Distances[first - 1] > LeastDetail ? mesh.Distances[first - 1] : 0);
+		if ( !any && !anyClear ) return null;
+		Distances( builder );
+		Distances( clear );
+		return (any ? builder : clear, anyClear ? clear : null, first > near && mesh.Distances[first - 1] > LeastDetail ? mesh.Distances[first - 1] : 0);
+
+		void Distances( ModelBuilder of )
+		{
+			for ( int i = 1; i < kept.Count; i++ ) of.WithLodDistance( i, mesh.Distances[kept[i] - 1] * PerMetre );
+			if ( Ends( mesh, last ) > 0 ) of.WithLodDistance( kept.Count, mesh.Distances[last] * PerMetre );
+		}
+	}
+
+	/// <summary>The game's waves: two layers of the same picture.</summary>
+	const uint Waves = 0x80A5A818;
+
+	/// <summary>
+	/// Where the game's water shaders have their numbers: the colour looked at from above and from the side, and the height of the
+	/// waves. Each shader has a table of its own length, by which it is told apart.
+	/// </summary>
+	static (int Steep, int Shallow, int Height) WaterColors( int registers ) => registers switch
+	{
+		270 => (252, 253, 264),
+		282 => (264, 263, 274),
+		314 => (273, 273, 87),
+		315 => (256, 255, 286),
+		316 => (297, 298, 87),
+		319 => (285, 284, 87),
+		331 => (304, 306, 86),
+		_ => default,
+	};
+
+	/// <summary>A surface of water.</summary>
+	public static async Task<ModelBuilder> Water( MarathonMount mount, uint tag )
+	{
+		var model = GearModel.Read( mount.ReadTag( tag ) );
+		var builder = Model.Builder.WithName( $"marathon_water_{tag:x8}" );
+		bool any = false;
+		foreach ( var mesh in model.Meshes )
+		{
+			if ( mount.ReadTagData( mesh.VertexBuffers[0] ) is not { } vertices || mount.ReadTagData( mesh.IndexBuffer ) is not { } indices ) continue;
+			bool wide = BufferHeader.Is32Bit( mount.ReadTag( mesh.IndexBuffer ) );
+			foreach ( var part in mesh.Parts.Where( p => p.Stage == Glass && (p.LodMask == 0 || (p.LodMask & 1) != 0) ) )
+			{
+				if ( mount.ReadTag( part.Material ) is not { Length: > 0x2E8 } data ) continue;
+				var numbers = new DxilMaterial( data, null, mount.ReadTagData ).Constants;
+				var (steep, shallow, height) = WaterColors( numbers.Length / 4 );
+				if ( steep == 0 ) (steep, shallow, height, numbers) = (0, 0, 1, [0.06f, 0.0596f, 0.054f, 0, 0.1f]);
+				Vector3 Color( int register ) => new( numbers[register * 4], numbers[register * 4 + 1], numbers[register * 4 + 2] );
+				await GameTask.MainThread();
+				var material = Sandbox.Material.Create( $"marathon_water_{part.Material:x8}", "shaders/marathon_water.shader" );
+				material.SetFeature( "F_BLENDED", 1 );
+				material.Set( "Waves", mount.LoadTexture( Waves ) );
+				material.Set( "Steep", Color( steep ) );
+				material.Set( "Shallow", Color( shallow ) );
+				material.Set( "Height", Math.Clamp( numbers[height * 4], 0.02f, 0.3f ) );
+				await GameTask.WorkerThread();
+				if ( Make( material, GearModelLoader.Triangles( indices, wide, part ), vertices.Length / 24, i => new MapVertex( GearModelLoader.ReadVertex( model, vertices, null, i ).Position, Vector3.Up, default ) ) is not { } made ) continue;
+				builder.AddMesh( made );
+				any = true;
+			}
+		}
+		return any ? builder : null;
+	}
+
+	/// <summary>A pane of glass as it is in one of its groups of parts, or all of a model for -1.</summary>
+	/// <param name="owner">The gear part that says what the model is made of.</param>
+	public static async Task<ModelBuilder> Pane( MarathonMount mount, uint tag, uint owner, int group )
+	{
+		var (model, owned) = (GearModel.Read( mount.ReadTag( tag ) ), mount.OwnedMaterials( tag, 0, owner ));
+		var builder = Model.Builder.WithName( $"marathon_glass_{tag:x8}_{group}" );
+		bool any = false;
+		foreach ( var mesh in model.Meshes )
+		{
+			if ( mount.ReadTagData( mesh.VertexBuffers[0] ) is not { } vertices || mount.ReadTagData( mesh.IndexBuffer ) is not { } indices ) continue;
+			var uvs = mesh.VertexBuffers[1] == 0xFFFFFFFF ? null : mount.ReadTagData( mesh.VertexBuffers[1] );
+			bool wide = BufferHeader.Is32Bit( mount.ReadTag( mesh.IndexBuffer ) );
+			foreach ( var part in mesh.Parts.Where( p => p.Stage is Solid or Glass && (group < 0 || p.Group == group) && (p.LodMask == 0 || (p.LodMask & 1) != 0) ) )
+			{
+				if ( await Material( mount, owned.Of( part ), part.Stage == Glass ) is not { } material ) continue;
+				await GameTask.MainThread();
+				material.Set( "Pane", part.Stage == Glass ? 1f : 0f );
+				await GameTask.WorkerThread();
+				if ( Make( material, GearModelLoader.Triangles( indices, wide, part ), vertices.Length / 24, i =>
+				{
+					var v = GearModelLoader.ReadVertex( model, vertices, uvs, i );
+					return new MapVertex( v.Position, v.Normal, v.TexCoord );
+				} ) is not { } made ) continue;
+				builder.AddMesh( made );
+				any = true;
+			}
+		}
+		return any ? builder : null;
 	}
 
 	/// <summary>One of the plants of a patch, with its levels of detail and an empty one beyond the last.</summary>
@@ -328,6 +419,8 @@ internal static class MapModels
 		mesh.CreateIndexBuffer( indices.Count, indices );
 		var bounds = BBox.FromPositionAndSize( vertices[0].Position );
 		foreach ( var v in vertices ) bounds = bounds.AddPoint( v.Position );
+		// Nothing is drawn of a mesh whose bounds are perfectly flat.
+		if ( bounds.Size.z < 1 ) bounds = bounds.Grow( 4 );
 		mesh.Bounds = bounds;
 		return mesh;
 	}

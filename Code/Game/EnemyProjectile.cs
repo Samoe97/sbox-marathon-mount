@@ -69,7 +69,7 @@ public sealed class EnemyProjectile : Component
 		{
 			if ( MarathonEnemy.Living( near ) is not { } hurt || hurt is not Component c || !done.Add( c.GameObject ) || c.GameObject == attacker ) continue;
 			var middle = c.WorldPosition + Vector3.Up * 36;
-			if ( scene.Trace.Ray( at + Vector3.Up * 8, middle ).IgnoreGameObjectHierarchy( c.GameObject.Root ).IgnoreGameObjectHierarchy( weapon ).WithoutTags( "npc", "player" ).Run().Hit ) continue;
+			if ( scene.Trace.Ray( at + Vector3.Up * 8, middle ).IgnoreGameObjectHierarchy( c.GameObject.Root ).IgnoreGameObjectHierarchy( weapon ).WithoutTags( "npc", "player", "glass" ).Run().Hit ) continue;
 			float share = 1 - Math.Clamp( middle.Distance( at ) / radius, 0, 1 ) * 0.7f;
 			// Not marked as an explosion: Sandbox throws players across the map for those.
 			hurt.OnDamage( new DamageInfo

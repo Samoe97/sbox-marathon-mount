@@ -153,10 +153,21 @@ below 24 GB of memory or 7.5 GB of video memory, low below 40 or 9.5, medium bel
 
 ## What costs a frame
 
-The engine keeps a list of all it draws and uses it again as long as no object is added, removed or switched. If one is, it makes
-the whole list anew: 50 to 80 ms on a large map, the same for one object as for a thousand. So:
+The engine keeps a list of all copies drawn with `SceneModelInstances` and uses it again as long as none of them changes. If one does, it makes
+the whole list anew, which slows two to four frames down by 15 to 80 ms each, the same for one object as for thousands. Measured on Dire Marsh:
 
-- Finished models wait in `_arrivals` and go into the world together, when pieces are switched anyway (every 6 s at most, unless the camera was moved elsewhere).
+| What | Costs |
+| --- | --- |
+| Giving an object that is on other copies, another shadow flag or a tag; making one and filling it while it is on | two or three slow frames, 60 ms and more |
+| Filling an object that is off, making models, materials and pictures | nothing |
+| Switching objects on or off, or taking them out, 1 or 3,000 | two slow frames, 15 to 30 ms once warm, up to 90 soon after loading |
+| Anything done to ordinary scene objects | nothing, but 47,000 of them take 3.5 ms more of every frame than the same as instances |
+
+So:
+
+- Whatever is to change gets a twin that is filled while off (`Fill`), and all twins are switched on two frames later, together with what goes (`TurnAll`).
+- What is to be seen is worked out over several frames, 2.5 ms of each (`Switch`), as none of it shows before that.
+- Finished models wait in `_arrivals` and go into the world when pieces are switched anyway (every 6 s at most, unless the camera was moved elsewhere).
 - Lamps are never taken out of the world: ones that go out are kept to be used again. Moving and colouring a light costs nothing; removing one does.
 - What is taken out leaves its model and materials for another 5 s (`Retire`), as the graphics card may still be drawing them.
 - New materials take turns on the main thread, a millisecond or two a frame (`MapModels.Make`).
@@ -170,14 +181,14 @@ takes the graphics card 7.6 ms: plants 1.4, scenery up to 2, light of rooms 0.3;
 ## Places to spawn
 
 The game's own player spawns haven't been identified. The places in `MapCatalog.cs` are the mount's: `tools/spawns.cs` finds
-level, open ground next to the game's own crates and containers.
+level, open ground next to the game's own crates and containers, and on Sanctuary also the direction in which there is the most to see, as much of it is haze.
 
 ## Traps
 
 - `Model.Builder.Create()` and `Material.Create()` only work on the main thread. Meshes can be made on any.
 - Materials made in code are emptied when nothing managed holds them: `MarathonMount.Holding`, `MapMaterials`.
-- Switching `RenderingEnabled` on any piece makes the engine go over everything that is on: 70 to 100 ms on a large map, for one
-  piece or a hundred. Changing lights every frame costs too.
+- An object must be switched off before anything else is done to it, its tags included (`Prepare`).
+- Add-ons installed in the sandbox run in the test editor too and can take more of a frame than the map. Compare only runs in fresh editors.
 - `MapInstance.UnloadMap()` alone makes the map load again. Clear `MapName` too.
 - Numbers put into a scene's JSON by code can't be read back as another type. `MapSceneLoader` goes through text.
 
@@ -187,8 +198,29 @@ They are the game's own, from its zone screen (`MapKind.Picture`, shown by `MapS
 lists six groups of them (class `80805335`, then `80805350`, which names the textures): Cryo Archive, Dire Marsh, Dire Marsh at night, Outpost,
 Perimeter and Sanctuary, two or three places each. The groups have no names.
 
+## Water
+
+Rows of class `8080819C` are surfaces of water: 246 on the four large maps. Their data has the model at `+0x10` (vertices of 24 and 4 bytes) and its box at `+0x20` and `+0x30`.
+Stage 8 of the model is the surface; 13, 14 and 19 are for other passes. `MapModels.Water` makes them and `marathon_water.shader` draws them.
+
+- The game has a handful of water shaders, each with a table of constants of its own length. `MapModels.WaterColors` lists where each has its colour from above, its
+  colour from the side and the height of its waves.
+- The waves are texture `80A5A818`. The game fills in their size and speed as it runs, so those are the mount's own.
+- The game also draws ripples from rain, scum, swirls and foam. The mount doesn't yet.
+
+## Glass
+
+Some placed entities have a model of nothing but glass (`PaneKind` in `MapGlass.cs`): 48 kinds and 1,307 panes. The groups of its parts are the pane's
+condition: 2 whole, 1 cracked, 0 the shards left in the frame. A model with only group 0 is either broken already, if it has parts of stage 9, or can't be broken.
+One of the entity's parts names the entities of the pieces that fly off. Three kinds with a frame (`80BB608C`, `80BB5E3C`, `80BB5F87`; 17 panes) number their groups otherwise and stay as they are.
+
+The first hit cracks a pane and 60 points of damage shatter it; both are the mount's own, and so is how the pieces fall. Each client has its own panes and tells the others when one breaks.
+Someone who joins later sees them whole. The first pane broken in a session can take one slow frame, as its sounds are unpacked then.
+
+Water, panes and the see-through parts of pieces (`Piece.Clear`) are ordinary scene objects: of a `SceneModelInstances` the engine leaves out every mesh that is blended.
+
 ## Not there yet
 
-See [status.md](status.md) for what is open and untested. Not built: doors, containers and other placed entities; the game's own cloud sheets, nebulae and rings; water
-(entities whose data is of class `8080819C` are likely it); plants swaying in the wind.
+See [status.md](status.md) for what is open and untested. Not built: doors, containers and other placed entities; the game's own cloud sheets, nebulae and rings;
+decals, which are likely the rows of class `8080821E` (22 of them, some hundred materials each).
 Large rocks are blurry close up, because a whole one gets a single small baked texture.

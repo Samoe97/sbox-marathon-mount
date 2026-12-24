@@ -237,7 +237,7 @@ public sealed class MarathonMount : BaseGameMount
 	}
 
 	/// <summary>The first gear model a gear part names, or 0.</summary>
-	uint ModelIn( byte[] part )
+	internal uint ModelIn( byte[] part )
 	{
 		for ( int o = 0; o + 4 <= part.Length; o += 4 )
 		{

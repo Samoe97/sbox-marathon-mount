@@ -153,7 +153,7 @@ public sealed class MarathonEnemy : BaseNpc
 	Vector3 AimSpot( GameObject go ) => CalculateAimPoint( go );
 	float Range => target.IsValid() ? WorldPosition.Distance( target.WorldPosition ) / Metre : 999;
 
-	bool Clear( Vector3 from, Vector3 to ) => !Scene.Trace.Ray( from, to ).WithoutTags( "npc", "player", "playercontroller", "trigger" ).Run().Hit;
+	bool Clear( Vector3 from, Vector3 to ) => !Scene.Trace.Ray( from, to ).WithoutTags( "glass", "npc", "player", "playercontroller", "trigger" ).Run().Hit;
 
 	// ---- moving ----
 

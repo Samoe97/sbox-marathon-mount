@@ -42,6 +42,12 @@ public sealed class MarathonMap : Component
 		public SceneObject Object;
 		/// <summary>The same with its finest level, drawn instead where the camera is near.</summary>
 		public SceneObject Fine;
+		/// <summary>Its see-through parts, markings and glass, and the same of its finest level. Each copy of them is an object of its own (<see cref="Clear"/>):
+		/// of many copies drawn as one, the engine leaves out what is see-through.</summary>
+		public Model Over, FineOver;
+		public SceneObject[] Clear;
+		/// <summary>The radius of its largest copy.</summary>
+		public float Radius;
 		public volatile bool Wanted, WantedFine, Making, Empty;
 	}
 	Piece[] _pieces = [];
@@ -70,7 +76,7 @@ public sealed class MarathonMap : Component
 
 	int _tiles = 1;
 	/// <summary>Pieces in sight that are still to be made, for tests.</summary>
-	internal int Waiting => _tiles + _pieces.Count( p => p.Wanted && p.Object is null && !p.Empty );
+	internal int Waiting => _tiles + _plants.Count( p => p.Making ) + _pieces.Count( p => p.Wanted && p.Object is null && !p.Empty );
 	internal int Pieces => _ground.Count + _pieces.Count( p => p.Object is not null );
 	internal int Shown => _pieces.Count( p => p.Object is { RenderingEnabled: true } || p.Fine is { RenderingEnabled: true } );
 	/// <summary>Pieces that have their finest level now, for tests.</summary>
@@ -144,10 +150,12 @@ public sealed class MarathonMap : Component
 		await GameTask.MainThread();
 		if ( token.IsCancellationRequested ) return;
 		_pieces = pieces;
+		Glaze( layout );
+		_ = Fill( mount, layout, token );
 		_plants = plants;
 		_blends = blends;
 		_tiles = layout.Ground.Count;
-		Wish( spawn, 1 );
+		foreach ( bool _ in Wish( spawn, 1 ) ) { }
 		var tiles = new ConcurrentQueue<uint>( layout.Ground );
 		async Task Tiles()
 		{
@@ -205,6 +213,7 @@ public sealed class MarathonMap : Component
 						Seen = new byte[places.Length],
 						Middle = box.Center,
 						Wide = box.Size.Length / 2,
+						Radius = radius * Metre,
 						Reach = (MathF.Min( sight.Reach == 0 ? float.MaxValue : sight.Reach * (radius > large ? 1 : share), radius * sizes ) + radius) * Metre,
 					};
 				}
@@ -212,6 +221,79 @@ public sealed class MarathonMap : Component
 			}
 		} );
 		return pieces.Where( p => p is not null ).ToArray();
+	}
+
+	/// <summary>
+	/// Water and glass are objects of their own: of many copies drawn as one, the engine leaves out what is see-through.
+	/// </summary>
+	readonly List<SceneObject> _water = new();
+
+	/// <summary>Every surface of water, a couple of hundred at most. The large ones are part of the view, so they are always there.</summary>
+	async Task Fill( MarathonMount mount, MapLayout layout, CancellationToken token )
+	{
+		foreach ( var (tag, rows) in layout.Water )
+		{
+			ModelBuilder builder = null;
+			try { builder = await MapModels.Water( mount, tag ); }
+			catch ( Exception e ) { Log.Warning( $"Marathon: water {tag:x8}: {e}" ); }
+			await GameTask.MainThread();
+			if ( token.IsCancellationRequested || !this.IsValid() ) return;
+			if ( builder is null ) continue;
+			var model = MarathonMount.Holding( builder.Create() );
+			foreach ( var row in rows )
+			{
+				var made = Prepare( new SceneObject( Scene.SceneWorld, model, new Transform( row.Position * Metre, row.Rotation.Normal, row.Scale ) ), false );
+				made.RenderingEnabled = true;
+				_water.Add( made );
+			}
+		}
+	}
+
+	/// <summary>Every pane of glass, by number.</summary>
+	MapPane[] _panes = [];
+	readonly Dictionary<(uint, int), Task<Model>> _glass = new();
+
+	/// <summary>Puts up the panes.</summary>
+	void Glaze( MapLayout layout )
+	{
+		var panes = new List<MapPane>();
+		foreach ( var (kind, rows) in layout.Glass )
+		{
+			foreach ( var row in rows )
+			{
+				var go = new GameObject( GameObject, true, "glass" ) { NetworkMode = NetworkMode.Never };
+				go.Flags |= GameObjectFlags.NotSaved;
+				go.Tags.Add( "world", "solid", "glass" );
+				go.WorldTransform = new Transform( row.Position * Metre, row.Rotation.Normal, row.Scale );
+				var pane = go.AddComponent<MapPane>();
+				(pane.Owner, pane.Number, pane.Kind) = (this, panes.Count, kind);
+				panes.Add( pane );
+				if ( !kind.Solid ) continue;
+				var box = go.AddComponent<BoxCollider>();
+				(box.Center, box.Scale, box.Static, box.Surface) = (kind.Box.Center, kind.Box.Size, true, Surface.FindByName( "glass" ));
+			}
+		}
+		_panes = panes.ToArray();
+	}
+
+	/// <summary>Panes with pieces still falling.</summary>
+	internal readonly List<MapPane> Breaking = new();
+
+	internal MapPane Pane( int number ) => number >= 0 && number < _panes.Length && _panes[number].IsValid() ? _panes[number] : null;
+
+	/// <summary>A model of glass, made the first time it is needed.</summary>
+	internal Task<Model> Glass( uint model, uint owner, int group )
+	{
+		if ( _glass.TryGetValue( (model, group), out var known ) ) return known;
+		return _glass[(model, group)] = Make();
+		async Task<Model> Make()
+		{
+			ModelBuilder builder = null;
+			try { builder = await MapModels.Pane( MarathonMount.Current, model, owner, group ); }
+			catch ( Exception e ) { Log.Warning( $"Marathon: glass {model:x8}: {e}" ); }
+			await GameTask.MainThread();
+			return builder is null ? null : MarathonMount.Holding( builder.Create() );
+		}
 	}
 
 	async Task Ground( MarathonMount mount, uint tag, MapModels.BlendMaps blends )
@@ -257,12 +339,11 @@ public sealed class MarathonMap : Component
 			}
 			if ( !tile.WantedFine && tile.Fine is not null )
 			{
-				Retire( tile.Fine );
+				_leaving.Add( tile.Fine );
 				tile.Fine = null;
 			}
-			bool coarse = tile.Fine is null;
-			if ( tile.Object.RenderingEnabled != coarse ) tile.Object.RenderingEnabled = coarse;
-			if ( tile.Fine is { RenderingEnabled: false } ) tile.Fine.RenderingEnabled = true;
+			Turn( tile.Object, tile.Fine is null );
+			Turn( tile.Fine, true );
 		}
 	}
 
@@ -307,7 +388,7 @@ public sealed class MarathonMap : Component
 				if ( piece.Making || piece.Empty || !(fine ? piece.WantedFine : piece.Wanted) || (fine ? piece.Fine : piece.Object) is not null ) continue;
 				piece.Making = true;
 			}
-			(ModelBuilder Builder, float Detail)? made = null;
+			(ModelBuilder Builder, ModelBuilder Clear, float Detail)? made = null;
 			try { made = await MapModels.Scenery( mount, piece.Tag, fine ); }
 			catch ( Exception e ) { Log.Warning( $"Marathon: map piece {piece.Tag:x8}: {e}" ); }
 			_ready.Enqueue( () =>
@@ -325,6 +406,7 @@ public sealed class MarathonMap : Component
 					return;
 				}
 				var model = MarathonMount.Holding( some.Builder.Create() );
+				var clear = some.Clear is null ? null : some.Clear == some.Builder ? model : MarathonMount.Holding( some.Clear.Create() );
 				_made++;
 				_arrivals.Add( () =>
 				{
@@ -332,9 +414,10 @@ public sealed class MarathonMap : Component
 					if ( !(fine ? piece.WantedFine : piece.Wanted) ) return;
 					float radius = model.Bounds.Size.Length / 2 * piece.Transforms.Max( t => t.Scale.x );
 					var instances = Prepare( new SceneModelInstances( Scene.SceneWorld, model ), fine && radius > Shadowed );
-					if ( fine ) piece.Fine = instances;
+					if ( fine ) (piece.Fine, piece.FineOver) = (instances, clear);
 					else
 					{
+						piece.Over = clear;
 						piece.Shadow = radius > Shadowed ? (ShadowReach + radius * ShadowSizes) * _quality.Shadows : 0;
 						piece.Object = instances;
 						piece.Detail = some.Detail == 0 ? 0 : some.Detail * Metre + radius;
@@ -351,9 +434,10 @@ public sealed class MarathonMap : Component
 
 	static SceneObject Prepare( SceneObject made, bool shadow )
 	{
+		// Off before anything else: see Turn.
+		made.RenderingEnabled = false;
 		made.Tags.Add( "world" );
 		made.Flags.CastShadows = shadow;
-		made.RenderingEnabled = false;
 		return made;
 	}
 
@@ -382,13 +466,24 @@ public sealed class MarathonMap : Component
 
 	/// <summary>
 	/// Switches on the copies within reach of the camera and the rest off, which saves their video memory. The graphics card
-	/// hides each copy at its own distance. Whenever anything is switched the engine goes over everything that is on,
-	/// which takes a good part of a frame or more, so it is done seldom and all at once. It also takes new, larger buffers
+	/// hides each copy at its own distance. Whenever anything is switched the engine goes over everything that is on (see <see cref="Fill(SceneObject, Transform[], bool)"/>),
+	/// so it is done seldom and all at once. It also takes new, larger buffers
 	/// each time and keeps the old ones for a while: done every second, that took 5 GB of video memory within 15 s of running.
 	/// </summary>
 	void Show( CameraComponent camera )
 	{
 		var eye = camera.WorldPosition;
+		if ( _turnIn > 0 && --_turnIn == 0 ) TurnAll();
+		if ( _switching is not null )
+		{
+			var clock = System.Diagnostics.Stopwatch.StartNew();
+			bool left = true, hurry = eye.Distance( _last ) > Step;
+			while ( (hurry || clock.Elapsed.TotalMilliseconds < Slice) && (left = _switching.MoveNext()) ) { }
+			if ( left ) return;
+			_switching = null;
+			_turnIn = 2;
+			return;
+		}
 		float gone = eye.Distance( _eye );
 		bool more = _made != _shown && (_made > _shown * 1.25f || Idle && _ready.IsEmpty);
 		bool arrived = _arriving && more && Idle && _ready.IsEmpty;
@@ -401,28 +496,43 @@ public sealed class MarathonMap : Component
 		_rushing = rushing;
 		_switched = 0;
 		_eye = eye;
+		TurnAll();
 		foreach ( var arrival in _arrivals ) arrival();
 		_arrivals.Clear();
 		// The engine sets everything up anew after this anyway.
 		if ( _loaded ) Better();
 		_shown = _made;
 		_next = _loaded ? Soon : SoonLoading;
-		WishGround( eye );
 		// Levels of detail go by size on screen.
 		float wide = Math.Clamp( Screen.Width / 1920 / MathF.Tan( MathX.DegreeToRadian( Math.Clamp( camera.FieldOfView, 60, 120 ) / 2 ) ), 1, _quality.Wide );
-		Wish( eye, wide );
-		WishPlants( eye, wide );
-		WishRooms( eye );
+		_switching = Switch( eye, wide ).GetEnumerator();
 		_arriving = _jumped || _arriving && (!arrived || !Idle);
 		_jumped = false;
 	}
 
+	/// <summary>The switch that is being prepared. Nothing of it is seen until all of it is ready, so it can take several frames, with this many milliseconds of each.</summary>
+	IEnumerator<bool> _switching;
+	const float Slice = 2.5f;
+
+	/// <summary>Prepares everything for a place; stops now and then.</summary>
+	IEnumerable<bool> Switch( Vector3 eye, float wide )
+	{
+		WishGround( eye );
+		foreach ( bool stop in Wish( eye, wide ) ) yield return stop;
+		foreach ( bool stop in WishPlants( eye, wide ) ) yield return stop;
+		foreach ( var pane in _panes ) if ( pane.IsValid() ) pane.See( eye, _quality.Margin * Metre );
+		yield return true;
+		WishRooms( eye );
+	}
+
 	/// <summary>Works out what is to be seen from here: switches what is there, lets go of what is far away, and asks for the rest.</summary>
-	void Wish( Vector3 eye, float wide )
+	IEnumerable<bool> Wish( Vector3 eye, float wide )
 	{
 		var wished = new List<(float Away, Piece Piece, bool Fine)>();
+		int done = 0;
 		foreach ( var piece in _pieces )
 		{
+			if ( ++done % 32 == 0 ) yield return true;
 			float reach = piece.Reach == 0 ? float.MaxValue : piece.Reach * wide + _quality.Margin * Metre;
 			if ( piece.Object is null && piece.Middle.Distance( eye ) - piece.Wide > reach )
 			{
@@ -442,6 +552,7 @@ public sealed class MarathonMap : Component
 				if ( seen == 2 ) fine++;
 				changed |= seen != piece.Seen[i];
 				piece.Seen[i] = seen;
+				if ( piece.Clear is not null || piece.Over is not null || piece.FineOver is not null ) See( piece, i, seen, away );
 			}
 			piece.Wanted = nearest < (piece.Object is null || piece.Reach == 0 ? reach : reach + _quality.Kept * Metre);
 			piece.WantedFine = piece.Wanted && detail > 0 && nearest < (piece.Fine is null ? detail : detail + Step);
@@ -449,26 +560,51 @@ public sealed class MarathonMap : Component
 			else if ( piece.WantedFine && piece.Fine is null && !_rushing ) wished.Add( (nearest, piece, true) );
 			if ( !piece.WantedFine && piece.Fine is not null )
 			{
-				Retire( piece.Fine );
-				piece.Fine = null;
+				_leaving.Add( piece.Fine );
+				(piece.Fine, piece.FineOver) = (null, null);
 			}
 			if ( piece.Object is null ) continue;
 			if ( !piece.Wanted )
 			{
-				Retire( piece.Object );
-				piece.Object = null;
+				Drop( piece );
 				continue;
 			}
-			if ( changed )
-			{
-				Place( piece.Object, piece, 1, coarse );
-				Place( piece.Fine, piece, 2, fine );
-			}
-			if ( piece.Object.Flags.CastShadows != nearest < piece.Shadow ) piece.Object.Flags.CastShadows = nearest < piece.Shadow;
-			if ( piece.Object.RenderingEnabled != coarse > 0 ) piece.Object.RenderingEnabled = coarse > 0;
-			if ( piece.Fine is not null && piece.Fine.RenderingEnabled != fine > 0 ) piece.Fine.RenderingEnabled = fine > 0;
+			bool shadow = nearest < piece.Shadow;
+			if ( changed || shadow != piece.Object.Flags.CastShadows ) piece.Object = Place( piece.Object, piece, 1, coarse, shadow );
+			if ( changed && piece.Fine is not null ) piece.Fine = Place( piece.Fine, piece, 2, fine, piece.Fine.Flags.CastShadows );
+			Turn( piece.Object, coarse > 0 );
+			Turn( piece.Fine, fine > 0 );
 		}
 		_wished = new( wished.OrderBy( x => x.Away ).Select( x => (x.Piece, x.Fine) ) );
+	}
+
+	/// <summary>Markings and glass are seen up to this far and this many times the piece's radius. The mount's own limit.</summary>
+	const float ClearReach = 45 * Metre, ClearSizes = 25;
+
+	/// <summary>Shows or hides the see-through parts of one copy.</summary>
+	void See( Piece piece, int copy, byte seen, float away )
+	{
+		var model = away > ClearReach + piece.Radius * ClearSizes ? null : seen switch { 1 => piece.Over, 2 => piece.FineOver, _ => null };
+		var shown = piece.Clear?[copy];
+		if ( shown?.Model == model ) return;
+		_leaving.Add( shown );
+		if ( model is null )
+		{
+			piece.Clear[copy] = null;
+			return;
+		}
+		piece.Clear ??= new SceneObject[piece.Transforms.Length];
+		piece.Clear[copy] = Prepare( new SceneObject( Scene.SceneWorld, model, piece.Transforms[copy] ), false );
+		piece.Clear[copy].RenderingEnabled = true;
+	}
+
+	/// <summary>Takes a piece out of the world with the next <see cref="TurnAll"/>.</summary>
+	void Drop( Piece piece )
+	{
+		_leaving.Add( piece.Object );
+		_leaving.Add( piece.Fine );
+		_leaving.AddRange( piece.Clear ?? [] );
+		(piece.Object, piece.Fine, piece.Over, piece.FineOver, piece.Clear) = (null, null, null, null, null);
 	}
 
 	/// <summary>Models and materials of what was taken out of the world, and when they can go.</summary>
@@ -486,12 +622,51 @@ public sealed class MarathonMap : Component
 	}
 
 	/// <summary>Gives an object only the copies seen with it. The renderer keeps room for every copy of what is on, seen or not.</summary>
-	static void Place( SceneObject made, Piece piece, byte seen, int count )
+	/// <returns>The object to use from now on: see <see cref="Fill(SceneObject, Transform[], bool)"/>.</returns>
+	SceneObject Place( SceneObject made, Piece piece, byte seen, int count, bool shadow )
 	{
-		if ( count == 0 || made is not SceneModelInstances instances ) return;
+		if ( count == 0 ) return made;
 		var some = new Transform[count];
 		for ( int i = 0, n = 0; i < piece.Seen.Length; i++ ) if ( piece.Seen[i] == seen ) some[n++] = piece.Transforms[i];
-		instances.SetInstances( some );
+		return Fill( made, some, shadow );
+	}
+
+	/// <summary>
+	/// Objects to switch on or off, and those to take out of the world, two frames from now. Changing an object of many copies while it is
+	/// drawn makes the engine set up its list of all copies anew, which takes three frames of up to 130 ms. Filling one that is
+	/// off and switching it on in a later frame costs far less, but any change still costs something, whether one object or thousands.
+	/// So whatever is to change gets a twin, and all of them are switched at once, together with what goes.
+	/// </summary>
+	readonly List<(SceneObject Object, bool On)> _turning = new();
+	readonly List<SceneObject> _leaving = new();
+	int _turnIn;
+
+	void Turn( SceneObject made, bool on )
+	{
+		if ( made is not null && made.RenderingEnabled != on ) _turning.Add( (made, on) );
+	}
+
+	/// <summary>Gives an object other copies.</summary>
+	/// <returns>The object itself while it is off, else a twin that is yet to be switched on; the old one goes at that time.</returns>
+	SceneObject Fill( SceneObject made, Transform[] places, bool shadow )
+	{
+		if ( made.RenderingEnabled )
+		{
+			_leaving.Add( made );
+			made = Prepare( new SceneModelInstances( Scene.SceneWorld, made.Model ), shadow );
+		}
+		else if ( made.Flags.CastShadows != shadow ) made.Flags.CastShadows = shadow;
+		((SceneModelInstances)made).SetInstances( places );
+		return made;
+	}
+
+	/// <summary>Does what is due.</summary>
+	void TurnAll()
+	{
+		foreach ( var (made, on) in _turning ) if ( made.IsValid() ) made.RenderingEnabled = on;
+		foreach ( var made in _leaving ) Retire( made );
+		_turning.Clear();
+		_leaving.Clear();
 	}
 
 	/// <summary>Keeps what is around every player and enemy solid.</summary>
@@ -615,17 +790,18 @@ public sealed class MarathonMap : Component
 	}
 
 	/// <summary>Puts the plants around the camera in the world, and asks for the models that are missing.</summary>
-	void WishPlants( Vector3 eye, float wide )
+	IEnumerable<bool> WishPlants( Vector3 eye, float wide )
 	{
 		foreach ( var plant in _plants )
 		{
+			yield return true;
 			if ( plant.Empty ) continue;
 			float reach = plant.End * wide * Metre + _quality.Margin * Metre;
 			var near = plant.Squares.Keys.Where( s => Away( s ) < reach ).ToArray();
 			plant.Wanted = near.Length > 0;
 			if ( !plant.Wanted )
 			{
-				Retire( plant.Object );
+				_leaving.Add( plant.Object );
 				plant.Object = null;
 				plant.Shown = [];
 				continue;
@@ -646,8 +822,8 @@ public sealed class MarathonMap : Component
 				plant.Squares[square].CopyTo( places, n );
 				n += plant.Squares[square].Count;
 			}
-			plant.Object.SetInstances( places );
-			if ( !plant.Object.RenderingEnabled ) plant.Object.RenderingEnabled = true;
+			plant.Object = (SceneModelInstances)Fill( plant.Object, places, false );
+			Turn( plant.Object, true );
 		}
 		float Away( (int X, int Y) s ) => new Vector2( MathF.Max( 0, MathF.Abs( eye.x - (s.X + 0.5f) * PlantSquare ) - PlantSquare / 2 ), MathF.Max( 0, MathF.Abs( eye.y - (s.Y + 0.5f) * PlantSquare ) - PlantSquare / 2 ) ).Length;
 	}
@@ -832,6 +1008,7 @@ public sealed class MarathonMap : Component
 		var clock = System.Diagnostics.Stopwatch.StartNew();
 		Cost = default;
 		Take( 6 );
+		Breaking.RemoveAll( p => !p.IsValid() || !p.Fall() );
 		if ( _loaded && _nextRefined && !_refined.IsEmpty ) Better();
 
 		Cost.Made = clock.Elapsed.TotalMilliseconds;
@@ -872,12 +1049,15 @@ public sealed class MarathonMap : Component
 		_ready.Clear();
 		_arrivals.Clear();
 		_refined.Clear();
-		foreach ( var piece in _pieces )
-		{
-			Retire( piece.Object );
-			Retire( piece.Fine );
-		}
+		_switching = null;
+		foreach ( var piece in _pieces ) Drop( piece );
+		TurnAll();
 		_pieces = [];
+		foreach ( var pane in _panes ) if ( pane.IsValid() ) pane.GameObject.Destroy();
+		_panes = [];
+		_glass.Clear();
+		foreach ( var water in _water ) Retire( water );
+		_water.Clear();
 		foreach ( var plant in _plants ) Retire( plant.Object );
 		_plants = [];
 		foreach ( var tile in _ground )
@@ -910,6 +1090,10 @@ internal sealed class MapLayout
 	/// <summary>Tags of <see cref="PlantPatch"/>es.</summary>
 	public readonly HashSet<uint> Plants = new();
 	public readonly List<MapTable.Row> Things = new();
+	/// <summary>Models of water surfaces and where they are.</summary>
+	public readonly Dictionary<uint, List<MapTable.Row>> Water = new();
+	/// <summary>Panes of glass, by kind, in the order the tables have them.</summary>
+	public readonly List<(PaneKind Kind, List<MapTable.Row> Places)> Glass = new();
 	/// <summary>The way to the sun, at the time of day the map is played at.</summary>
 	public Vector3? Sun;
 
@@ -976,6 +1160,13 @@ internal sealed class MapLayout
 						case MapTable.Plants:
 							if ( Find( row, PlantClass ) is > 0 and var plants ) layout.Plants.Add( plants );
 							break;
+						case MapTable.Water:
+							if ( Find( row, GearModel.ClassHash ) is > 0 and var water )
+							{
+								if ( !layout.Water.TryGetValue( water, out var same ) ) layout.Water[water] = same = new();
+								same.Add( row );
+							}
+							break;
 						case DayClass:
 							layout.Sun = SunOf( mount, row );
 							layout.Things.Add( row );
@@ -987,6 +1178,8 @@ internal sealed class MapLayout
 				}
 			}
 		}
+		foreach ( var alike in layout.Things.GroupBy( t => t.Entity ) )
+			if ( PaneKind.Of( mount, alike.Key ) is { } pane ) layout.Glass.Add( (pane, alike.ToList()) );
 		return layout;
 	}
 }

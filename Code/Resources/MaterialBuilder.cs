@@ -102,6 +102,9 @@ internal static class MaterialBuilder
 		static Texture Load( byte[] file ) => file is null ? null : TextureLoader.FromDds( () => new MemoryStream( file ) );
 
 		if ( bake.Cutout ) material.SetFeature( "F_CUTOUT", 1 );
+		if ( bake.Translucency > 0 ) material.SetFeature( "F_LEAF", 1 );
+		if ( bake.Sways ) material.SetFeature( "F_SWAYS", 1 );
+		material.Set( "Translucency", bake.Translucency );
 		if ( bake.Blended ) material.SetFeature( "F_BLENDED", 1 );
 		material.Set( "OpacityInRed", bake.OpacityInRed ? 1f : 0f );
 		material.Set( "OpacityScale", bake.OpacityScale );
