@@ -33,7 +33,7 @@ The first start after installing, or after a Marathon update, takes some seconds
 - **31 weapons** with the game's own models, animations, sounds, crosshairs and sights. In first person they are held by the hands of your player model.
 - **21 enemies** that patrol, notice you and fight, the robots in three ranks.
 - **162 runners:** the nine shells and their skins, as NPCs.
-- **5 maps:** Perimeter, Dire Marsh, Outpost, Sanctuary and Cryo Archive.
+- **6 maps:** Perimeter, Dire Marsh, Night Marsh, Outpost, Sanctuary and Cryo Archive.
 - **About 2,270 props.**
 
 ## If something is wrong

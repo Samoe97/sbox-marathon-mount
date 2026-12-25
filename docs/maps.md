@@ -1,6 +1,6 @@
 # Maps
 
-Five maps: Perimeter, Dire Marsh, Outpost, Cryo Archive and Sanctuary. s&box's map picker lists them as scenes
+Six maps: Perimeter, Dire Marsh, the same at night (Night Marsh), Outpost, Cryo Archive and Sanctuary. s&box's map picker lists them as scenes
 (`mount://marathon/maps/<id>.scene`). The scene only holds a sun, a sky, fog, places to spawn and a `MarathonMap`
 component. That component reads the packages itself when the scene runs, on every player's computer.
 
@@ -25,7 +25,7 @@ What a row is depends on the class of its data: scenery, terrain, collision, lig
   itself. Markings and glass are separate blended meshes in the same model.
 - **Streaming** (`MarathonMap.Survey`, `Show`, `Wish`): a piece is only made when the camera is within its reach, first without
   its finest level, and again with it close by. It goes when far. An object only gets the copies in reach. Switching is done at most every 6 s,
-  as the renderer takes new buffers each time; after a jump of 60 m or more it doesn't wait. Some pieces lack parts without their finest level.
+  once the camera has gone 25 m or stands still; after a jump of more than 25 m it doesn't wait. Some pieces lack parts without their finest level.
 - **Ground** (`80808567`, `MapModels.Ground`): tiles with up to four tiling layers. A blend map per tile group says which
   layer shows; all of them share one atlas. `GroundBake` learns the layers of a material by running its shader with test
   colours, and `marathon_ground.shader` draws them. Cliffs use a second projection from the side.
@@ -90,6 +90,7 @@ Perimeter has 406, Dire Marsh 369, Outpost 313, Cryo Archive 499 and Sanctuary 3
   | Outpost | (70,90,101) high up, (55,63,82) low | dark teal overcast, thick fog, dark rooms with strongly coloured lamps |
   | Perimeter | (150,130,180) in the haze | lavender air over red ground, small pale sun |
   | Dire Marsh | (215,222,205) by the sun, (65-85,85-105,103-120) high up | milky green-white air, purple planet |
+  | Night Marsh | dark blue-green, a little lighter low down | almost black ground, lamps, dim purple planet |
 
   Sanctuary and Cryo Archive have a plain sky in the colour of their haze.
 - **Sky** (`MapSky.cs`, `marathon_sky.shader`): an overcast from top to horizon, brighter round the sun. The cloud pattern is the game's own noise
@@ -153,24 +154,41 @@ below 24 GB of memory or 7.5 GB of video memory, low below 40 or 9.5, medium bel
 
 ## What costs a frame
 
-The engine keeps a list of all copies drawn with `SceneModelInstances` and uses it again as long as none of them changes. If one does, it makes
-the whole list anew, which slows two to four frames down by 15 to 80 ms each, the same for one object as for thousands. Measured on Dire Marsh:
+The engine keeps lists of all still objects and uses them again as long as none of them changes. If one does, it makes them anew, which slows
+the next two or three frames down, the same for one object as for thousands. Measured on Dire Marsh:
 
 | What | Costs |
 | --- | --- |
-| Giving an object that is on other copies, another shadow flag or a tag; making one and filling it while it is on | two or three slow frames, 60 ms and more |
-| Filling an object that is off, making models, materials and pictures | nothing |
-| Switching objects on or off, or taking them out, 1 or 3,000 | two slow frames, 15 to 30 ms once warm, up to 90 soon after loading |
-| Anything done to ordinary scene objects | nothing, but 47,000 of them take 3.5 ms more of every frame than the same as instances |
+| Adding an object of many copies, on or off, changing it, switching it, taking it out; 1 or 3,000 in one frame | two or three slow frames, 20 to 50 ms each |
+| The same with an ordinary scene object | 10 to 20 ms in that frame. 17,000 of them take no more of every other frame than instances do, 47,000 take 3.5 ms more |
+| An object without `Flags.IsStatic` | the lists are made once more when it has been still for 60 frames |
+| Adding or deleting any object while the camera moves | up to 20 ms, in every frame in which it happens |
+| Giving another model to an object that is there already and moves in every frame | nothing |
+| The first use of a model the renderer has not read yet | 0.3 ms on worker threads and about as much on the one that draws, all in the frame of its first use: 0.1 to 0.2 s for several hundred |
+| Making models, materials and pictures | nothing beyond the time the call takes |
 
-So:
+The lists have an entry for every level of every mesh, and making them takes 2 to 3 µs for each. So:
 
-- Whatever is to change gets a twin that is filled while off (`Fill`), and all twins are switched on two frames later, together with what goes (`TurnAll`).
-- What is to be seen is worked out over several frames, 2.5 ms of each (`Switch`), as none of it shows before that.
-- Finished models wait in `_arrivals` and go into the world when pieces are switched anyway (every 6 s at most, unless the camera was moved elsewhere).
-- Lamps are never taken out of the world: ones that go out are kept to be used again. Moving and colouring a light costs nothing; removing one does.
+- A block of a map is three meshes at most (`MapSurfaces.cs`, `marathon_map.shader`): all plain materials are rows of one table, and each point names its row by the length of its normal.
+  Dire Marsh has 5,300 meshes that way instead of 14,000. Small pieces that stand near each other are one block (`Join`).
+- The engine keeps the finer levels of a texture only while it sees it used, and doesn't see textures that are named in a table. So `MapSurfaces` names them itself (`Texture.MarkUsed`), as
+  large as they are at their distance.
+- Solid rock that lets light through is a kind of its own (`Through`), seen from both sides. It covers much of Perimeter, so it goes through the table too.
+- All that is to change is written down first and done in one frame (`TurnAll`): old objects of many copies go, new ones take their place. `tools/measure/gaps.cs` checks that nothing is missing from the picture meanwhile.
+- New models are first shown for four frames by specks right before the camera, two new ones a frame (`ModelWarmer`), so that the renderer has read them before the map uses them.
+  The specks are always there and always move; only their models change.
+- Better materials are put to use in the same frame as everything else (`Better`).
+- Copies of a piece are shown 25 m early and only taken away once they are 50 m too far, as each object that is replaced makes the switch longer.
+- Switching less often doesn't help: with 75 m between two switches each took twice as long. Showing all small pieces as single moving objects needs no switch
+  for them, but costs 0.3 to 0.7 ms in every frame.
+- All scenery is static (`Prepare`).
+- For a material whose shader can't be run, the average colours of all its textures are needed. They are worked out on a worker thread (`MarathonMount.Prepare`); on the main one they took 30 ms.
+- What is to be seen is worked out over several frames, 1.5 ms of each (`Switch`), as none of it shows before that.
+- Finished models wait in `_arrivals` and go into the world when pieces are switched anyway (every 6 s at most, unless the camera was moved elsewhere, and after 10 s at the latest).
+- All lights are made while the map loads and never taken out of the world: ones that go out are kept to be used again. Moving and colouring a light costs nothing; removing one does.
 - What is taken out leaves its model and materials for another 5 s (`Retire`), as the graphics card may still be drawing them.
-- New materials take turns on the main thread, a millisecond or two a frame (`MapModels.Make`).
+- New materials take turns on the main thread, a millisecond or two a frame, with their textures one by one (`MapModels.OnMain`).
+- Sounds are rebuilt on worker threads and play when they are ready (`MarathonAudio.Fetch`). The engine unpacks them on the main thread, up to 15 ms each, so those of glass are loaded with the map.
 - Above 12 m/s no finest levels are made. They follow once the player slows down.
 
 `tools/measure/cost.cs` stands at chosen places and switches one thing off at a time. On an RTX 4060 Ti at 2738x922, on low, a spot full of grass on Perimeter
@@ -197,6 +215,26 @@ level, open ground next to the game's own crates and containers, and on Sanctuar
 They are the game's own, from its zone screen (`MapKind.Picture`, shown by `MapSceneLoader.Thumbnail`). Tag `80A84117`
 lists six groups of them (class `80805335`, then `80805350`, which names the textures): Cryo Archive, Dire Marsh, Dire Marsh at night, Outpost,
 Perimeter and Sanctuary, two or three places each. The groups have no names.
+
+## Dire Marsh at night
+
+A map of its own (`80B4B89D`) with the ground of Dire Marsh, but its own tables: some other pieces and 264 more lamps. Its sun has the same direction as by day,
+and how dark it is can't be read from the files, so that is the mount's (`MapCatalog.cs`). Rain isn't drawn.
+
+## The anomaly on Dire Marsh
+
+Curtains of see-through material (`80B4CDD2`) before a wall (`80B4CDBB`, and `80B4CDB5` for its ragged end), in the pieces `80B4CDD7` and `80B4CDE1`.
+Neither can be baked: the curtain takes the picture of what is behind it, and both move. `RiftSurface.cs` knows them by their pixel shaders and gives their numbers and
+textures to shaders that do the same. How fast the layers drift comes from running a material's program at two times.
+
+- **Curtain** (`80B4CDCE`, `marathon_rift.shader`): bends what is behind, tints it with two depths of an iridescent texture seen from two sides, adds mist and red streaks, and wears
+  away at the top, where the vertex colours (`StaticMesh.Part.Colors`) fade.
+- **Wall** (`80B4CDB6`, `80B4CDB1`, `marathon_rift_wall.shader`): almost black, with a faint green light of its own that glitters from point to point; the mount uses the glitter's average. It is brighter in the spots of a texture that
+  lies some way behind the surface, and near the ground, whose height `RiftSurface.GroundHeights` reads from the tiles. `80B4CDB5` wears away
+  towards the top by the same vertex colours, which the solid parts of a mesh have at `+0x0C` of their group of buffers.
+
+Two things are the mount's own. `MapLook.Rift` makes the curtain's light stronger: the game's exposure adapts to a map, s&box's is fixed. And both are partly hidden by air in the
+colours of the sky behind them (`RiftSurface.WallHaze` and `CurtainHaze`), as the game's haze is far thicker than s&box's fog; without it they stand out as dark green slabs.
 
 ## Water
 

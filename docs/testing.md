@@ -40,17 +40,18 @@ bash tools/editor.sh
 | `run.sh jets-play.cs` | drops, hurts and kills robots and logs their jets |
 | `run.sh sounds.cs` | plays every gun sound, a beam and a fight, then lists anything still playing 9 s later (should be none) |
 | `run.sh shield.cs` | shoots the assault trooper's shield from every side, on its weak point and until it breaks; pictures in `out/shield_<n>.png` |
-| `shader.sh [name]` | compiles a shader of the mount (`marathon`, `marathon_jet`, `marathon_shield`, `marathon_gel`, `marathon_ground` or `marathon_sky`); the editor must be closed |
+| `shader.sh [name]` | compiles a shader of the mount (`marathon`, `marathon_jet`, `marathon_shield`, `marathon_gel`, `marathon_ground`, `marathon_rift` or `marathon_sky`); the editor must be closed |
 | `run.sh hud.cs` | the held gun's crosshair or reticle, into `out/hud.png` |
 | `run.sh clip-groups.body` | gun clips grouped by the rig they were made on |
 | `uiw.py` | dumps the game's UI widget graphs |
-| `run.sh map.cs` | opens the map named in `out/map.txt`: `perimeter`, `dire_marsh`, `outpost`, `cryo_archive` or `sanctuary`. Flies the player there, then puts them on the ground |
+| `run.sh map.cs` | opens the map named in `out/map.txt`: `perimeter`, `dire_marsh`, `night_marsh`, `outpost`, `cryo_archive` or `sanctuary`. Flies the player there, then puts them on the ground |
 | `run.sh map-shot.cs` | pictures of the open map; `out/map-shot.txt`: name x y z yaw pitch [fov], in metres. `python tools/sheet.py name...` puts them on one sheet |
 | `run.sh look.cs` | tries sun, sky, planets, lamps, fog and haze on the open map; `out/look.txt`, see the script |
 | `try.sh look.txt name` | tries a look (file in `out/`, keys as in `look.cs`) and takes the `map-shot.txt` pictures with it, `out/<name>_*.png` |
 | `try-window.sh look.txt name` | the same in the player's real window, from the place in `out/window-shot.txt` (x y z yaw pitch); `out/w_<name>.png` |
-| `run.sh measure/switch.cs` | does each part of switching pieces on its own and lists the frames that follow; `twins.cs`, `newmodels.cs` and `plain.cs` measure what the engine does with changes |
+| `run.sh measure/switch.cs` | does each part of switching pieces on its own and lists the frames that follow; `warmup.cs` puts unseen models into the map with and without showing them to the renderer first, `create.cs` only makes them, `gaps.cs` looks for things missing from the picture while pieces are replaced |
 | `run.sh glass-shoot.cs` | shoots the nearest pane of glass with the gun in `out/map-shoot.txt`, `out/glass-shoot.png` |
+| `run.sh panes.cs` | whether every pane of glass on the open map that can break can also be hit |
 | `run.sh measure/hitches.cs` | runs over the open map for 40 s and says what the frames that stick out were spent on |
 | `run.sh map-fight.cs` | enemies on the open map; `out/map-fight.txt`: x y z, then kinds |
 | `run.sh map-shoot.cs` | shoots a wall and an enemy on Perimeter with the gun named in `out/map-shoot.txt` |

@@ -300,7 +300,13 @@ public sealed class MarathonMount : BaseGameMount
 	{
 		lock ( _materials )
 			if ( _materials.TryGetValue( (hash, paint), out var slot ) && (slot.Hidden || slot.Made?.TryGetTarget( out _ ) == true) ) return false;
-		if ( _bakes.ContainsKey( (hash, blended, paint) ) || MaterialBake.Of( this, hash, GearModelLoader.MaterialTextures( this, hash ), blended, paint, null, hurry, hurry ) is not { } bake ) return false;
+		if ( _bakes.ContainsKey( (hash, blended, paint) ) ) return false;
+		var textures = GearModelLoader.MaterialTextures( this, hash );
+		if ( MaterialBake.Of( this, hash, textures, blended, paint, null, hurry, hurry ) is not { } bake )
+		{
+			if ( !blended ) MaterialBuilder.Maps( this, textures );
+			return false;
+		}
 		_bakes[(hash, blended, paint)] = bake;
 		return bake.Rough;
 	}
@@ -430,7 +436,7 @@ public sealed class MarathonMount : BaseGameMount
 	internal readonly Dictionary<(uint, int), Task<Material>> MapMaterials = new();
 
 	/// <summary>Those that were made in a hurry.</summary>
-	internal readonly System.Collections.Concurrent.ConcurrentQueue<(uint Hash, bool Blended, int Paint, Material Material)> RoughMaterials = new();
+	internal readonly System.Collections.Concurrent.ConcurrentQueue<(uint Hash, bool Blended, int Paint, Action<MaterialBake> Apply)> RoughMaterials = new();
 
 	internal MaterialBake TakeBake( uint hash, bool blended, int paint ) => _bakes.TryRemove( (hash, blended, paint), out var bake ) ? bake : null;
 

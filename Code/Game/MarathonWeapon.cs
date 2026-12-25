@@ -61,7 +61,6 @@ public sealed class MarathonWeapon : BaseCombatWeapon
 
 	void TickSounds()
 	{
-		Audio.MarathonAudio.Tick();
 		if ( firing && (Clip1 <= 0 || RapidFire) && sinceShot > PrimaryDelay * (Clip1 <= 0 ? 0f : 1.3f) )
 		{
 			firing = false;

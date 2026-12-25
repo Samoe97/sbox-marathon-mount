@@ -98,7 +98,8 @@ internal sealed class StaticScenery
 /// </summary>
 internal sealed class StaticMesh
 {
-	public readonly record struct Part( uint Material, int Stage, uint IndexBuffer, uint Vertices, uint TexCoords, int First, int Count, int Levels, int Primitive );
+	/// <param name="Colors">Four bytes a vertex, for parts that have them; vertices past its end have none, which is 0.</param>
+	public readonly record struct Part( uint Material, int Stage, uint IndexBuffer, uint Vertices, uint TexCoords, int First, int Count, int Levels, int Primitive, uint Colors = 0xFFFFFFFF );
 
 	public readonly List<Part> Parts = new();
 	public Vector3 Offset;
@@ -131,7 +132,7 @@ internal sealed class StaticMesh
 			if ( buffer >= bufferCount ) continue;
 			int b = buffers + buffer * 16;
 			mesh.Parts.Add( new Part( TigerArray.U32( d, materials + i * 4 ), g[groups + i * 6 + 2], TigerArray.U32( g, b ), TigerArray.U32( g, b + 4 ), TigerArray.U32( g, b + 8 ),
-				(int)TigerArray.U32( g, at ), (int)TigerArray.U32( g, at + 4 ), g[at + 10], g[at + 11] ) );
+				(int)TigerArray.U32( g, at ), (int)TigerArray.U32( g, at + 4 ), g[at + 10], g[at + 11], TigerArray.U32( g, b + 12 ) ) );
 		}
 
 		// Markings and glass, laid over the solid parts.
@@ -140,7 +141,7 @@ internal sealed class StaticMesh
 		{
 			int at = overlays + i * 0x20;
 			mesh.Parts.Add( new Part( TigerArray.U32( d, at + 0x1C ), d[at], TigerArray.U32( d, at + 4 ), TigerArray.U32( d, at + 8 ), TigerArray.U32( d, at + 12 ),
-				(int)TigerArray.U32( d, at + 0x14 ), (int)TigerArray.U32( d, at + 0x18 ), d[at + 2], d[at + 3] ) );
+				(int)TigerArray.U32( d, at + 0x14 ), (int)TigerArray.U32( d, at + 0x18 ), d[at + 2], d[at + 3], TigerArray.U32( d, at + 0x10 ) ) );
 		}
 		return mesh;
 	}

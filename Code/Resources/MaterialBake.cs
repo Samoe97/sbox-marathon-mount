@@ -111,7 +111,7 @@ internal sealed class MaterialBake
 	/// </summary>
 	public static bool HasPaints( MarathonMount mount, uint hash, uint[] textures, bool blended )
 	{
-		var key = $"marathon-paints-{Version}-{mount.PackageKey}-{hash:x8}";
+		var key = $"marathon-paints-{Version}.1-{mount.PackageKey}-{hash:x8}";
 		try { if ( FileSystem.Cache?.Get( key ) is { Length: 1 } saved ) return saved[0] != 0; }
 		catch ( Exception ) { }
 
@@ -167,7 +167,8 @@ internal sealed class MaterialBake
 		try
 		{
 			if ( fine && FileSystem.Cache?.Get( fineKey ) is { Length: > 1 } best ) return Read( best );
-			if ( FileSystem.Cache?.Get( key ) is { Length: > 0 } saved )
+			// A lone byte is the runner that couldn't do it: a later one may.
+			if ( FileSystem.Cache?.Get( key ) is { Length: > 0 } saved && !(saved.Length == 1 && saved[0] < DxilRunner.Version) )
 			{
 				var known = saved.Length == 1 ? null : Read( saved );
 				if ( !fine || known?.ColorFile is null ) return known;
@@ -182,14 +183,14 @@ internal sealed class MaterialBake
 
 		MaterialBake bake = null;
 		try { bake = Make( mount, hash, textures, blended, paint, values, hurry ? Tile : Size, fine && !hurry ? FineSize : 0 ); }
-		catch ( NotSupportedException ) { } // a few shaders have loops
+		catch ( NotSupportedException ) { } // a few shaders have arrays
 		catch ( Exception e ) { Log.Info( $"Marathon: material {hash:x8} couldn't be run: {e.Message}" ); }
 		if ( hurry && bake is not null && (bake.ColorFile ?? bake.NormalFile ?? bake.SurfaceFile) is not null )
 		{
 			bake.Rough = true;
 			return bake;
 		}
-		try { FileSystem.Cache?.Set( fine && bake?.ColorFile is not null ? fineKey : key, bake is null ? [0] : bake.Write() ); }
+		try { FileSystem.Cache?.Set( fine && bake?.ColorFile is not null ? fineKey : key, bake is null ? [DxilRunner.Version] : bake.Write() ); }
 		catch ( Exception ) { } // no room: it will be baked again next time
 		return bake;
 	}

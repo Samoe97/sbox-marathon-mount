@@ -23,32 +23,45 @@ public sealed class MarathonMap : Component
 	/// <summary>Which map, as named in the map picker.</summary>
 	[Property] public string Map { get; set; }
 
-	/// <summary>One mesh with all its places. Its model is only there while the camera is near enough to see one of them.</summary>
+	/// <summary>One mesh with all its places, or a block of several that stand together. Its model is only there while the camera is near enough to see one of them.</summary>
 	sealed class Piece
 	{
-		public uint Tag;
+		/// <summary>The meshes, and where in the model each of them stands.</summary>
+		public (uint Tag, Transform[] Places)[] Members;
 		public Transform[] Transforms;
-		/// <summary>For each place: 0 if too far to be seen, 1 if drawn with <see cref="Object"/>, 2 if with <see cref="Fine"/>.</summary>
+		/// <summary>Around a block, whose distance counts from here; for any other piece it does from its places.</summary>
+		public BBox? Box;
+		/// <summary>For each place: 0 if too far to be seen, 1 if drawn with <see cref="Model"/>, 2 if with <see cref="Fine"/>.</summary>
 		public byte[] Seen;
 		/// <summary>How far from its places it can be seen; 0 for everywhere.</summary>
 		public float Reach;
-		/// <summary>How far from its places its finest level of detail is seen; 0 if it has none besides what is in <see cref="Object"/>.</summary>
+		/// <summary>How far from its places its finest level of detail is seen; 0 if it has none besides what is in <see cref="Model"/>.</summary>
 		public float Detail;
 		/// <summary>How near the camera has to be for it to cast shadows; 0 for never.</summary>
 		public float Shadow;
 		/// <summary>A ball around all its places.</summary>
 		public Vector3 Middle;
 		public float Wide;
-		public SceneObject Object;
+		public Model Model;
 		/// <summary>The same with its finest level, drawn instead where the camera is near.</summary>
-		public SceneObject Fine;
-		/// <summary>Its see-through parts, markings and glass, and the same of its finest level. Each copy of them is an object of its own (<see cref="Clear"/>):
-		/// of many copies drawn as one, the engine leaves out what is see-through.</summary>
+		public Model Fine;
+		/// <summary>Its see-through parts, markings and glass, and the same of its finest level.</summary>
 		public Model Over, FineOver;
-		public SceneObject[] Clear;
+		/// <summary>All copies that are seen, those with and those without the finest level. An object that is in the world never changes: another takes its place.</summary>
+		public SceneObject Object, FineObject;
+		/// <summary>The see-through parts at each place, objects of their own: of many copies drawn as one, the engine leaves out what is see-through.</summary>
+		public (Model Model, SceneObject Object)[] Clear;
 		/// <summary>The radius of its largest copy.</summary>
 		public float Radius;
+		/// <summary>Whether it can't be part of a block: what is see-through is sorted by object.</summary>
+		public bool Alone;
+		/// <summary>The rows of the map's surfaces it is made of, with how many metres of it a picture covers.</summary>
+		public (int Row, float Metres)[] Rows = [];
 		public volatile bool Wanted, WantedFine, Making, Empty;
+
+		public uint Tag => Members[0].Tag;
+		/// <summary>How far one of its copies is from somewhere.</summary>
+		public float Away( int copy, Vector3 from ) => Box is { } box ? box.ClosestPoint( from ).Distance( from ) : Transforms[copy].Position.Distance( from );
 	}
 	Piece[] _pieces = [];
 	/// <summary>A tile of ground: a coarse one that is always there, and a fine one while the camera is near.</summary>
@@ -57,6 +70,7 @@ public sealed class MarathonMap : Component
 		public uint Tag;
 		public BBox Box;
 		public SceneObject Object, Fine;
+		public Model FineModel;
 		public bool WantedFine, Making;
 	}
 	readonly List<Tile> _ground = new();
@@ -66,19 +80,28 @@ public sealed class MarathonMap : Component
 	MapModels.BlendMaps _blends;
 	MapSolids _solids;
 	readonly ConcurrentQueue<Action> _ready = new();
-	/// <summary>Better materials. Any change to one makes the engine set up everything it draws anew, so they are changed many at once.</summary>
+	/// <summary>Better materials. Any change to one makes the engine set up everything it draws anew, so they are changed together with everything else.</summary>
 	readonly ConcurrentQueue<Action> _refined = new();
-	RealTimeUntil _nextRefined;
-	/// <summary>Finished models that aren't in the world yet. Whenever one is put there the engine goes over everything it draws,
-	/// 50 to 80 ms on a large map, so they go in together, when <see cref="Show"/> switches things anyway.</summary>
+	/// <summary>Finished models that aren't in use yet: they are from the next <see cref="Switch"/> on.</summary>
 	readonly List<Action> _arrivals = new();
+	readonly ModelWarmer _warmer = new();
+	/// <summary>What the scenery is made of.</summary>
+	MapSurfaces _surfaces;
+
+	/// <summary>Puts new models to use with the next <see cref="Switch"/> after the renderer has read them. While the map loads nobody sees it stop.</summary>
+	void Arrive( Action use, params Model[] models )
+	{
+		if ( _loaded ) _warmer.Add( () => _arrivals.Add( use ), models );
+		else _arrivals.Add( use );
+	}
+
 	CancellationTokenSource _stop;
 
 	int _tiles = 1;
 	/// <summary>Pieces in sight that are still to be made, for tests.</summary>
-	internal int Waiting => _tiles + _plants.Count( p => p.Making ) + _pieces.Count( p => p.Wanted && p.Object is null && !p.Empty );
-	internal int Pieces => _ground.Count + _pieces.Count( p => p.Object is not null );
-	internal int Shown => _pieces.Count( p => p.Object is { RenderingEnabled: true } || p.Fine is { RenderingEnabled: true } );
+	internal int Waiting => _tiles + _plants.Count( p => p.Making ) + _pieces.Count( p => p.Wanted && p.Model is null && !p.Empty );
+	internal int Pieces => _ground.Count + _pieces.Count( p => p.Model is not null );
+	internal int Shown => _pieces.Count( p => p.Model is not null && p.Seen.Any( x => x != 0 ) );
 	/// <summary>Pieces that have their finest level now, for tests.</summary>
 	internal int Detailed => _pieces.Count( p => p.Fine is not null );
 	internal string Report = "";
@@ -92,7 +115,9 @@ public sealed class MarathonMap : Component
 		_stop = new();
 		MapModels.Hurry = true;
 		mount.KeepBlocks( BlockCache.Busy );
-		(MapModels.Coarse, MapModels.Far, MapModels.MostLevels) = (_quality.Coarse, _quality.Far, _quality.Levels);
+		(MapModels.Coarse, MapModels.Far) = (_quality.Coarse, _quality.Far);
+		MapModels.Look = kind.Look;
+		MapModels.Surfaces = _surfaces = new();
 		var token = _stop.Token;
 		LoadingScreen.Title = $"Loading {kind.Title}";
 
@@ -146,6 +171,8 @@ public sealed class MarathonMap : Component
 		await GameTask.MainThread();
 		if ( token.IsCancellationRequested ) return;
 		blends.Create();
+		MapModels.Heights = MapModels.Look.Rift > 0 ? await GameTask.RunInThreadAsync( () => RiftSurface.GroundHeights.Read( mount, layout.Ground ) ) : null;
+		await GameTask.MainThread();
 		var (pieces, plants) = await GameTask.RunInThreadAsync( () => (Survey( mount, layout, share, sizes, _quality.Large ), Sow( mount, layout, _quality )) );
 		await GameTask.MainThread();
 		if ( token.IsCancellationRequested ) return;
@@ -155,7 +182,8 @@ public sealed class MarathonMap : Component
 		_plants = plants;
 		_blends = blends;
 		_tiles = layout.Ground.Count;
-		foreach ( bool _ in Wish( spawn, 1 ) ) { }
+		_from = spawn;
+		foreach ( bool _ in Wish() ) { }
 		var tiles = new ConcurrentQueue<uint>( layout.Ground );
 		async Task Tiles()
 		{
@@ -170,7 +198,7 @@ public sealed class MarathonMap : Component
 		}
 		await GameTask.WhenAll( Enumerable.Range( 0, _quality.Workers ).Select( _ => Tiles() ) );
 		Report += $"all {_pieces.Count( p => p.Wanted )} pieces in sight of {_pieces.Length} after {clock.ElapsedMilliseconds} ms; ";
-		_loaded = _arriving = true;
+		_loaded = true;
 		MapModels.Hurry = false;
 		mount.KeepBlocks( BlockCache.Idle );
 		mount.Images.Trim();
@@ -208,7 +236,8 @@ public sealed class MarathonMap : Component
 					var box = BBox.FromPoints( places.Select( p => p.Position ) );
 					pieces[i] = new()
 					{
-						Tag = scenery[i].Key,
+						Members = [(scenery[i].Key, [global::Transform.Zero])],
+						Alone = sight.Glass,
 						Transforms = places,
 						Seen = new byte[places.Length],
 						Middle = box.Center,
@@ -220,7 +249,55 @@ public sealed class MarathonMap : Component
 				catch ( Exception e ) { Log.Warning( $"Marathon: map piece {scenery[i].Key:x8}: {e.Message}" ); }
 			}
 		} );
-		return pieces.Where( p => p is not null ).ToArray();
+		return Join( pieces.Where( p => p is not null ) );
+	}
+
+	/// <summary>Pieces with no more copies than this go into blocks, unless they are larger than <see cref="Largest"/>.</summary>
+	const int Few = 16;
+	const float Largest = 32 * Metre;
+	/// <summary>Up to which distances things are seen together, and how long the sides of their blocks are, in metres.</summary>
+	static readonly (float Reach, float Side)[] _sorts = [(35, 24), (70, 32), (140, 64), (float.MaxValue, 64)];
+
+	/// <summary>
+	/// Puts pieces that stand near each other, have few copies and are seen from about as far into blocks. The renderer goes over a list with an
+	/// entry for every mesh whenever an object comes or goes, so fewer of them make that shorter.
+	/// </summary>
+	static Piece[] Join( IEnumerable<Piece> pieces )
+	{
+		var joined = new List<Piece>();
+		var blocks = new Dictionary<(int Sort, int X, int Y, int Z), List<(Piece Piece, Transform Place)>>();
+		foreach ( var piece in pieces )
+		{
+			if ( piece.Alone || piece.Transforms.Length > Few || piece.Radius > Largest )
+			{
+				joined.Add( piece );
+				continue;
+			}
+			int sort = piece.Reach <= 0 ? _sorts.Length - 1 : Array.FindIndex( _sorts, s => piece.Reach - piece.Radius <= s.Reach * Metre );
+			float side = _sorts[sort].Side * Metre;
+			foreach ( var place in piece.Transforms )
+			{
+				var key = (sort, (int)MathF.Floor( place.Position.x / side ), (int)MathF.Floor( place.Position.y / side ), (int)MathF.Floor( place.Position.z / side ));
+				if ( !blocks.TryGetValue( key, out var block ) ) blocks[key] = block = new();
+				block.Add( (piece, place) );
+			}
+		}
+		foreach ( var block in blocks.Values )
+		{
+			var box = BBox.FromPoints( block.Select( x => x.Place.Position ) );
+			joined.Add( new()
+			{
+				Members = block.GroupBy( x => x.Piece.Tag ).Select( g => (g.Key, g.Select( x => x.Place.WithPosition( x.Place.Position - box.Center ) ).ToArray()) ).ToArray(),
+				Transforms = [new Transform( box.Center )],
+				Box = box,
+				Seen = new byte[1],
+				Middle = box.Center,
+				Wide = box.Size.Length / 2,
+				Radius = block.Max( x => x.Piece.Radius ),
+				Reach = block.Any( x => x.Piece.Reach == 0 ) ? 0 : block.Max( x => x.Piece.Reach ),
+			} );
+		}
+		return joined.ToArray();
 	}
 
 	/// <summary>
@@ -274,6 +351,7 @@ public sealed class MarathonMap : Component
 			}
 		}
 		_panes = panes.ToArray();
+		if ( layout.Glass.Any( x => x.Kind.Cracked >= 0 ) ) Audio.MarathonAudio.Preload( MapPane.Sounds );
 	}
 
 	/// <summary>Panes with pieces still falling.</summary>
@@ -289,10 +367,10 @@ public sealed class MarathonMap : Component
 		async Task<Model> Make()
 		{
 			ModelBuilder builder = null;
+			await GameTask.WorkerThread();
 			try { builder = await MapModels.Pane( MarathonMount.Current, model, owner, group ); }
 			catch ( Exception e ) { Log.Warning( $"Marathon: glass {model:x8}: {e}" ); }
-			await GameTask.MainThread();
-			return builder is null ? null : MarathonMount.Holding( builder.Create() );
+			return await MapModels.OnMain( () => builder is null ? null : MarathonMount.Holding( builder.Create() ) );
 		}
 	}
 
@@ -302,8 +380,7 @@ public sealed class MarathonMap : Component
 		_ready.Enqueue( () =>
 		{
 			var model = MarathonMount.Holding( builder.Create() );
-			_ground.Add( new() { Tag = tag, Box = model.Bounds, Object = Prepare( new SceneObject( Scene.SceneWorld, model, global::Transform.Zero ), true ) } );
-			_made++;
+			_ground.Add( new() { Tag = tag, Box = model.Bounds, Object = Prepare( new SceneObject( Scene.SceneWorld, model, global::Transform.Zero ), true, true ) } );
 		} );
 	}
 
@@ -316,12 +393,11 @@ public sealed class MarathonMap : Component
 		_ready.Enqueue( () =>
 		{
 			var model = builder is null ? null : MarathonMount.Holding( builder.Create() );
-			_made++;
-			_arrivals.Add( () =>
+			Arrive( () =>
 			{
 				tile.Making = false;
-				if ( tile.WantedFine && model is not null ) tile.Fine = Prepare( new SceneObject( Scene.SceneWorld, model, global::Transform.Zero ), true );
-			} );
+				if ( tile.WantedFine ) tile.FineModel = model;
+			}, model );
 		} );
 	}
 
@@ -331,28 +407,25 @@ public sealed class MarathonMap : Component
 		foreach ( var tile in _ground )
 		{
 			float away = tile.Box.ClosestPoint( eye ).Distance( eye ), near = _quality.Ground * Metre;
-			tile.WantedFine = away < (tile.Fine is null ? near : near + Step);
-			if ( tile.WantedFine && tile.Fine is null && !tile.Making && !_rushing )
+			tile.WantedFine = away < (tile.FineModel is null ? near : near + Step);
+			if ( !tile.WantedFine ) tile.FineModel = null;
+			else if ( tile.FineModel is null && !tile.Making && !_rushing )
 			{
 				tile.Making = true;
 				_wishedTiles.Enqueue( tile );
 			}
-			if ( !tile.WantedFine && tile.Fine is not null )
+			if ( tile.FineModel is null == tile.Fine is null ) continue;
+			_changes.Add( () =>
 			{
-				_leaving.Add( tile.Fine );
-				tile.Fine = null;
-			}
-			Turn( tile.Object, tile.Fine is null );
-			Turn( tile.Fine, true );
+				tile.Object.RenderingEnabled = tile.FineModel is null;
+				Retire( tile.Fine );
+				tile.Fine = tile.FineModel is null ? null : Prepare( new SceneObject( Scene.SceneWorld, tile.FineModel, global::Transform.Zero ), true, true );
+			} );
 		}
 	}
 
 	/// <summary>What the camera needs and isn't there yet, nearest first. Replaced whenever the camera has moved.</summary>
 	ConcurrentQueue<(Piece Piece, bool Fine)> _wished = new();
-	/// <summary>Models put in the world so far, and how many that were when they were last switched.</summary>
-	int _made, _shown;
-
-	bool Idle => _wished.IsEmpty && _wishedTiles.IsEmpty && _wishedPlants.IsEmpty;
 
 	/// <summary>Makes what is wished for.</summary>
 	/// <param name="stays">Waits for more when there is nothing left to do.</param>
@@ -385,11 +458,11 @@ public sealed class MarathonMap : Component
 			var (piece, fine) = wish;
 			lock ( piece )
 			{
-				if ( piece.Making || piece.Empty || !(fine ? piece.WantedFine : piece.Wanted) || (fine ? piece.Fine : piece.Object) is not null ) continue;
+				if ( piece.Making || piece.Empty || !(fine ? piece.WantedFine : piece.Wanted) || (fine ? piece.Fine : piece.Model) is not null ) continue;
 				piece.Making = true;
 			}
-			(ModelBuilder Builder, ModelBuilder Clear, float Detail)? made = null;
-			try { made = await MapModels.Scenery( mount, piece.Tag, fine ); }
+			(ModelBuilder Builder, ModelBuilder Clear, float Detail, (int Row, float Metres)[] Rows)? made = null;
+			try { made = await MapModels.Scenery( mount, piece.Members, fine ); }
 			catch ( Exception e ) { Log.Warning( $"Marathon: map piece {piece.Tag:x8}: {e}" ); }
 			_ready.Enqueue( () =>
 			{
@@ -407,22 +480,21 @@ public sealed class MarathonMap : Component
 				}
 				var model = MarathonMount.Holding( some.Builder.Create() );
 				var clear = some.Clear is null ? null : some.Clear == some.Builder ? model : MarathonMount.Holding( some.Clear.Create() );
-				_made++;
-				_arrivals.Add( () =>
+				Arrive( () =>
 				{
 					piece.Making = false;
 					if ( !(fine ? piece.WantedFine : piece.Wanted) ) return;
-					float radius = model.Bounds.Size.Length / 2 * piece.Transforms.Max( t => t.Scale.x );
-					var instances = Prepare( new SceneModelInstances( Scene.SceneWorld, model ), fine && radius > Shadowed );
-					if ( fine ) (piece.Fine, piece.FineOver) = (instances, clear);
+					float radius = piece.Box is null ? model.Bounds.Size.Length / 2 * piece.Transforms.Max( t => t.Scale.x ) : piece.Radius;
+					piece.Rows = [.. piece.Rows.Concat( some.Rows ).GroupBy( x => x.Row ).Select( g => (g.Key, g.Max( x => x.Metres )) )];
+					if ( fine ) (piece.Fine, piece.FineOver) = (model, clear);
 					else
 					{
 						piece.Over = clear;
 						piece.Shadow = radius > Shadowed ? (ShadowReach + radius * ShadowSizes) * _quality.Shadows : 0;
-						piece.Object = instances;
-						piece.Detail = some.Detail == 0 ? 0 : some.Detail * Metre + radius;
+						piece.Model = model;
+						piece.Detail = some.Detail == 0 ? 0 : some.Detail * Metre + (piece.Box is null ? radius : 0);
 					}
-				} );
+				}, model, clear == model ? null : clear );
 			} );
 		}
 	}
@@ -432,241 +504,297 @@ public sealed class MarathonMap : Component
 	/// <summary>Shadows are cast up to this far and this many times the piece's radius. The mount's own limit: the renderer keeps buffers for every copy that casts one, which took 1.6 GB of video memory on Cryo Archive.</summary>
 	const float ShadowReach = 40 * Metre, ShadowSizes = 15;
 
-	static SceneObject Prepare( SceneObject made, bool shadow )
+	static SceneObject Prepare( SceneObject made, bool shadow, bool on = false )
 	{
-		// Off before anything else: see Turn.
+		// Off before anything else: see Show.
 		made.RenderingEnabled = false;
 		made.Tags.Add( "world" );
 		made.Flags.CastShadows = shadow;
+		// Others the engine takes into its lists only once they have been still for 60 frames, and then makes all lists anew a second time.
+		made.Flags.IsStatic = true;
+		if ( on ) made.RenderingEnabled = true;
 		return made;
 	}
 
-	/// <summary>
-	/// How far the camera goes before pieces are switched again, how much farther than they can be seen they are on, how much
-	/// farther than their finest level is seen they have it, and how much farther still they are kept (<see cref="MapQuality.Kept"/>).
-	/// </summary>
+	/// <summary>How far the camera goes before things are switched again.</summary>
 	internal const float Step = 25 * Metre;
-	/// <summary>Seconds between switching, while the map loads and after. A runner goes some 50 m in that time; what is late by that is small and far away.</summary>
-	const float SoonLoading = 1.5f, Soon = 6;
-	/// <summary>The camera has been put somewhere else: that can't wait.</summary>
-	const float Jump = 60 * Metre;
+	/// <summary>Copies are shown this much farther than they have to be, and stay for twice as far: each object that is replaced makes a switch take longer.</summary>
+	const float Behind = Step;
+	/// <summary>Least seconds between switching: usually, and while the map loads or the camera has just been put somewhere else, which also counts as arriving for so many seconds.</summary>
+	const float Soon = 6, SoonArriving = 0.8f, Arriving = 5;
+	/// <summary>
+	/// A switch is felt while moving. So it waits until the camera has been still for so many seconds or has gone on by
+	/// <see cref="Step"/> or, if something is due, for this many seconds.
+	/// </summary>
+	const float Still = 0.7f, Longest = 10;
+	RealTimeSince _moved, _switched;
 	bool _loaded;
-	/// <summary>What the camera has jumped to is still being made; it is switched on as soon as all of it is there,
-	/// and again with the finest levels: some pieces lack parts without theirs.</summary>
-	bool _arriving;
-	Vector3 _eye;
 	RealTimeUntil _next;
-	RealTimeSince _switched;
+	RealTimeSince _jumped;
 	/// <summary>Faster than this, in units a second, no finest levels are made: they would be behind the camera before they are there. A runner goes some 8 m/s.</summary>
 	const float Rushing = 12 * Metre;
-	bool _rushing;
-	/// <summary>Where the camera was a frame ago, and whether it has been put somewhere else since things were switched.</summary>
+	bool _rushing, _slowed;
+	/// <summary>Where the camera was when its speed was last taken.</summary>
+	Vector3 _pacedAt;
+	RealTimeSince _paced;
+	/// <summary>Where the camera was a frame ago.</summary>
 	Vector3 _last;
-	bool _jumped;
+	/// <summary>Where things are being looked at from, and how much farther they are seen on this screen. Levels of detail go by size on screen.</summary>
+	Vector3 _from;
+	float _wide = 1;
+	/// <summary>How many points of the screen something is wide that is as wide as it is far away.</summary>
+	float _points = 1000;
+	/// <summary>Nothing is looked at from nearer than this.</summary>
+	const float Closest = Metre;
+	/// <summary>The switch that is being prepared: it takes several frames, with this many milliseconds of each.</summary>
+	IEnumerator<bool> _switching;
+	const float Slice = 1.5f;
 
 	/// <summary>
-	/// Switches on the copies within reach of the camera and the rest off, which saves their video memory. The graphics card
-	/// hides each copy at its own distance. Whenever anything is switched the engine goes over everything that is on (see <see cref="Fill(SceneObject, Transform[], bool)"/>),
-	/// so it is done seldom and all at once. It also takes new, larger buffers
-	/// each time and keeps the old ones for a while: done every second, that took 5 GB of video memory within 15 s of running.
+	/// Keeps the copies within reach of the camera in the world and no others. The graphics card hides each copy at its own distance.
+	/// Making, switching, changing or deleting any object of the world costs the engine some 10 ms in the frame it happens in, the same for one as
+	/// for thousands. So all that is to change is worked out first, a little in each frame, and then done in one.
 	/// </summary>
 	void Show( CameraComponent camera )
 	{
 		var eye = camera.WorldPosition;
-		if ( _turnIn > 0 && --_turnIn == 0 ) TurnAll();
-		if ( _switching is not null )
-		{
-			var clock = System.Diagnostics.Stopwatch.StartNew();
-			bool left = true, hurry = eye.Distance( _last ) > Step;
-			while ( (hurry || clock.Elapsed.TotalMilliseconds < Slice) && (left = _switching.MoveNext()) ) { }
-			if ( left ) return;
-			_switching = null;
-			_turnIn = 2;
-			return;
-		}
-		float gone = eye.Distance( _eye );
-		bool more = _made != _shown && (_made > _shown * 1.25f || Idle && _ready.IsEmpty);
-		bool arrived = _arriving && more && Idle && _ready.IsEmpty;
-		// Once it has slowed down, what was left out on the way is due.
-		_jumped |= eye.Distance( _last ) > Step;
+		bool jumped = eye.Distance( _last ) > Step;
+		if ( eye.Distance( _last ) > Time.Delta * Metre ) _moved = 0;
 		_last = eye;
-		bool rushing = !_jumped && gone / MathF.Max( _switched, 0.5f ) > Rushing;
-		bool settled = _rushing && !rushing;
-		if ( gone < Step && !more && !settled || gone < Jump && !_next && !arrived ) return;
-		_rushing = rushing;
+		if ( jumped ) _jumped = 0;
+		if ( jumped || _paced > 0.5f )
+		{
+			bool was = _rushing;
+			_rushing = !jumped && eye.Distance( _pacedAt ) / _paced > Rushing;
+			// What was left out on the way is due.
+			_slowed |= was && !_rushing;
+			_pacedAt = eye;
+			_paced = 0;
+		}
+
+		bool arriving = !_loaded || _jumped < Arriving;
+		float gone = eye.Distance( _from );
+		bool due = _slowed || _arrivals.Count > 0 || !_refined.IsEmpty || gone > Step;
+		if ( jumped || _switching is null && _next && due && (arriving || _moved > Still || gone > Step || _switched > Longest) )
+		{
+			// What was half prepared for elsewhere.
+			TurnAll();
+			_from = eye;
+			_wide = Math.Clamp( Screen.Width / 1920 / MathF.Tan( MathX.DegreeToRadian( Math.Clamp( camera.FieldOfView, 60, 120 ) / 2 ) ), 1, _quality.Wide );
+			_points = Screen.Width / 2 / MathF.Tan( MathX.DegreeToRadian( Math.Clamp( camera.FieldOfView, 5, 150 ) / 2 ) );
+			_slowed = false;
+			_next = arriving ? SoonArriving : Soon;
+			foreach ( var use in _arrivals ) use();
+			_arrivals.Clear();
+			_switching = Switch().GetEnumerator();
+		}
+		if ( _switching is null || Go( _switching, jumped ) ) return;
+		_switching = null;
 		_switched = 0;
-		_eye = eye;
 		TurnAll();
-		foreach ( var arrival in _arrivals ) arrival();
-		_arrivals.Clear();
-		// The engine sets everything up anew after this anyway.
 		if ( _loaded ) Better();
-		_shown = _made;
-		_next = _loaded ? Soon : SoonLoading;
-		// Levels of detail go by size on screen.
-		float wide = Math.Clamp( Screen.Width / 1920 / MathF.Tan( MathX.DegreeToRadian( Math.Clamp( camera.FieldOfView, 60, 120 ) / 2 ) ), 1, _quality.Wide );
-		_switching = Switch( eye, wide ).GetEnumerator();
-		_arriving = _jumped || _arriving && (!arrived || !Idle);
-		_jumped = false;
 	}
 
-	/// <summary>The switch that is being prepared. Nothing of it is seen until all of it is ready, so it can take several frames, with this many milliseconds of each.</summary>
-	IEnumerator<bool> _switching;
-	const float Slice = 2.5f;
-
-	/// <summary>Prepares everything for a place; stops now and then.</summary>
-	IEnumerable<bool> Switch( Vector3 eye, float wide )
+	/// <returns>Whether there is more to do.</returns>
+	static bool Go( IEnumerator<bool> work, bool all )
 	{
-		WishGround( eye );
-		foreach ( bool stop in Wish( eye, wide ) ) yield return stop;
-		foreach ( bool stop in WishPlants( eye, wide ) ) yield return stop;
-		foreach ( var pane in _panes ) if ( pane.IsValid() ) pane.See( eye, _quality.Margin * Metre );
-		yield return true;
-		WishRooms( eye );
+		var clock = System.Diagnostics.Stopwatch.StartNew();
+		while ( work.MoveNext() ) if ( !all && clock.Elapsed.TotalMilliseconds > Slice ) return true;
+		return false;
 	}
 
-	/// <summary>Works out what is to be seen from here: switches what is there, lets go of what is far away, and asks for the rest.</summary>
-	IEnumerable<bool> Wish( Vector3 eye, float wide )
+	/// <summary>Works out all that is to change; stops now and then.</summary>
+	IEnumerable<bool> Switch()
+	{
+		WishGround( _from );
+		foreach ( bool stop in Wish() ) yield return stop;
+		_surfaces.Turn();
+		foreach ( bool stop in WishPlants( _from, _wide ) ) yield return stop;
+		_changes.Add( () =>
+		{
+			foreach ( var pane in _panes ) if ( pane.IsValid() ) pane.See( _from, _quality.Margin * Metre );
+			WishRooms( _from );
+		} );
+	}
+
+	/// <summary>Looks at every piece, and asks for those that are missing, nearest first.</summary>
+	IEnumerable<bool> Wish()
 	{
 		var wished = new List<(float Away, Piece Piece, bool Fine)>();
 		int done = 0;
 		foreach ( var piece in _pieces )
 		{
 			if ( ++done % 32 == 0 ) yield return true;
-			float reach = piece.Reach == 0 ? float.MaxValue : piece.Reach * wide + _quality.Margin * Metre;
-			if ( piece.Object is null && piece.Middle.Distance( eye ) - piece.Wide > reach )
-			{
-				piece.Wanted = false;
-				continue;
-			}
-			float detail = piece.Detail == 0 ? 0 : piece.Detail * wide * _quality.Detail + _quality.Margin * Metre;
-			float nearest = float.MaxValue;
-			bool changed = false;
-			int coarse = 0, fine = 0;
-			for ( int i = 0; i < piece.Transforms.Length; i++ )
-			{
-				float away = piece.Transforms[i].Position.Distance( eye );
-				nearest = MathF.Min( nearest, away );
-				byte seen = piece.Object is null || away >= reach ? (byte)0 : away < detail && piece.Fine is not null ? (byte)2 : (byte)1;
-				if ( seen == 1 ) coarse++;
-				if ( seen == 2 ) fine++;
-				changed |= seen != piece.Seen[i];
-				piece.Seen[i] = seen;
-				if ( piece.Clear is not null || piece.Over is not null || piece.FineOver is not null ) See( piece, i, seen, away );
-			}
-			piece.Wanted = nearest < (piece.Object is null || piece.Reach == 0 ? reach : reach + _quality.Kept * Metre);
-			piece.WantedFine = piece.Wanted && detail > 0 && nearest < (piece.Fine is null ? detail : detail + Step);
-			if ( piece.Wanted && piece.Object is null && !piece.Empty ) wished.Add( (nearest, piece, false) );
-			else if ( piece.WantedFine && piece.Fine is null && !_rushing ) wished.Add( (nearest, piece, true) );
-			if ( !piece.WantedFine && piece.Fine is not null )
-			{
-				_leaving.Add( piece.Fine );
-				(piece.Fine, piece.FineOver) = (null, null);
-			}
-			if ( piece.Object is null ) continue;
-			if ( !piece.Wanted )
-			{
-				Drop( piece );
-				continue;
-			}
-			bool shadow = nearest < piece.Shadow;
-			if ( changed || shadow != piece.Object.Flags.CastShadows ) piece.Object = Place( piece.Object, piece, 1, coarse, shadow );
-			if ( changed && piece.Fine is not null ) piece.Fine = Place( piece.Fine, piece, 2, fine, piece.Fine.Flags.CastShadows );
-			Turn( piece.Object, coarse > 0 );
-			Turn( piece.Fine, fine > 0 );
+			if ( Look( piece ) is { } more ) wished.Add( (more.Away, piece, more.Fine) );
 		}
 		_wished = new( wished.OrderBy( x => x.Away ).Select( x => (x.Piece, x.Fine) ) );
+	}
+
+	/// <summary>Works out which copies of a piece are to be seen, and whether its models can go.</summary>
+	/// <returns>What is still to be made, if anything: the piece itself or its finest level.</returns>
+	(float Away, bool Fine)? Look( Piece piece )
+	{
+		float reach = piece.Reach == 0 ? float.MaxValue : piece.Reach * _wide + _quality.Margin * Metre;
+		if ( piece.Model is null && piece.Middle.Distance( _from ) - piece.Wide > reach )
+		{
+			piece.Wanted = false;
+			return null;
+		}
+		float detail = piece.Detail == 0 ? 0 : piece.Detail * _wide * _quality.Detail + _quality.Margin * Metre;
+		// How a copy this far away is to be seen, with some leeway.
+		byte Due( float away, float more ) => away >= reach + more ? (byte)0 : piece.Fine is not null && away < detail + more ? (byte)2 : (byte)1;
+
+		float nearest = float.MaxValue;
+		// Whether copies are missing, and how many are only still there.
+		bool missing = false;
+		int shown = 0, stale = 0;
+		for ( int i = 0; i < piece.Transforms.Length; i++ )
+		{
+			float away = piece.Away( i, _from );
+			nearest = MathF.Min( nearest, away );
+			if ( piece.Model is null ) continue;
+			missing |= Due( away, 0 ) > piece.Seen[i];
+			if ( piece.Seen[i] > 0 ) shown++;
+			if ( piece.Seen[i] > Due( away, 2 * Behind ) ) stale++;
+		}
+		if ( piece.Model is not null && nearest < reach + 2 * Behind )
+		{
+			// The camera goes on for a while before this is looked at again.
+			float closest = MathF.Max( nearest - (piece.Box is null ? piece.Radius : 0) - Step, Closest );
+			float points = _points * Metre / closest * (piece.Box is null ? piece.Transforms.Max( t => t.Scale.x ) : 1);
+			foreach ( var (row, metres) in piece.Rows ) _surfaces.Want( row, points * metres );
+		}
+		bool dark = piece.Object is { } old && old.Flags.CastShadows;
+		bool shadow = piece.Shadow > 0 && nearest < piece.Shadow + (dark ? Behind : Step);
+		if ( missing || stale * 4 > shown ) Sort( piece, away => Due( away, Behind ), shadow );
+		else if ( piece.Object is not null && (dark ? !shadow : nearest < piece.Shadow) ) Place( piece, 1, piece.Seen.Count( x => x == 1 ), shadow );
+		if ( piece.Over is not null || piece.FineOver is not null || piece.Clear is not null )
+		{
+			for ( int i = 0; i < piece.Transforms.Length; i++ )
+			{
+				var clear = piece.Away( i, _from ) > ClearReach + piece.Radius * ClearSizes ? null : piece.Seen[i] switch { 1 => piece.Over, 2 => piece.FineOver, _ => null };
+				if ( clear != piece.Clear?[i].Model ) _views.Add( (piece, i, clear) );
+			}
+		}
+		piece.Wanted = piece.Reach == 0 || nearest < reach + (piece.Model is null ? 0 : _quality.Kept * Metre);
+		piece.WantedFine = piece.Wanted && detail > 0 && nearest < detail + (piece.Fine is null ? 0 : 2 * Behind);
+		if ( !piece.WantedFine && piece.Fine is not null )
+		{
+			_changes.Add( () =>
+			{
+				Hold( piece.Fine, piece.FineOver );
+				(piece.Fine, piece.FineOver) = (null, null);
+			} );
+		}
+		if ( !piece.Wanted )
+		{
+			if ( piece.Model is not null ) _changes.Add( () => Drop( piece ) );
+			return null;
+		}
+		if ( piece.Making || piece.Empty ) return null;
+		if ( piece.Model is null ) return (nearest, false);
+		return piece.WantedFine && piece.Fine is null && !_rushing ? (nearest, true) : null;
 	}
 
 	/// <summary>Markings and glass are seen up to this far and this many times the piece's radius. The mount's own limit.</summary>
 	const float ClearReach = 45 * Metre, ClearSizes = 25;
 
-	/// <summary>Shows or hides the see-through parts of one copy.</summary>
-	void See( Piece piece, int copy, byte seen, float away )
+	/// <summary>Copies whose see-through parts are to change.</summary>
+	readonly List<(Piece Piece, int Copy, Model Clear)> _views = new();
+	/// <summary>Whatever else is to change.</summary>
+	readonly List<Action> _changes = new();
+
+	/// <summary>Works out anew how each copy of a piece is seen.</summary>
+	void Sort( Piece piece, Func<float, byte> due, bool shadow )
 	{
-		var model = away > ClearReach + piece.Radius * ClearSizes ? null : seen switch { 1 => piece.Over, 2 => piece.FineOver, _ => null };
-		var shown = piece.Clear?[copy];
-		if ( shown?.Model == model ) return;
-		_leaving.Add( shown );
-		if ( model is null )
+		// How many copies there are of each kind, and whether they are others than before.
+		var (coarse, fine) = ((Count: 0, Changed: false), (Count: 0, Changed: false));
+		for ( int i = 0; i < piece.Transforms.Length; i++ )
 		{
-			piece.Clear[copy] = null;
-			return;
+			byte was = piece.Seen[i], seen = piece.Seen[i] = due( piece.Away( i, _from ) );
+			if ( seen == 1 ) coarse.Count++;
+			if ( seen == 2 ) fine.Count++;
+			if ( seen == was ) continue;
+			coarse.Changed |= seen == 1 || was == 1;
+			fine.Changed |= seen == 2 || was == 2;
 		}
-		piece.Clear ??= new SceneObject[piece.Transforms.Length];
-		piece.Clear[copy] = Prepare( new SceneObject( Scene.SceneWorld, model, piece.Transforms[copy] ), false );
-		piece.Clear[copy].RenderingEnabled = true;
+		if ( coarse.Changed ) Place( piece, 1, coarse.Count, shadow );
+		if ( fine.Changed ) Place( piece, 2, fine.Count, piece.Shadow > 0 );
 	}
 
-	/// <summary>Takes a piece out of the world with the next <see cref="TurnAll"/>.</summary>
-	void Drop( Piece piece )
+	/// <summary>Has all copies of a piece that are seen this way shown as one object, in place of the one that showed them.</summary>
+	void Place( Piece piece, byte seen, int count, bool shadow )
 	{
-		_leaving.Add( piece.Object );
-		_leaving.Add( piece.Fine );
-		_leaving.AddRange( piece.Clear ?? [] );
-		(piece.Object, piece.Fine, piece.Over, piece.FineOver, piece.Clear) = (null, null, null, null, null);
+		var some = new Transform[count];
+		for ( int i = 0, n = 0; i < piece.Seen.Length && n < count; i++ ) if ( piece.Seen[i] == seen ) some[n++] = piece.Transforms[i];
+		var (model, old) = seen == 2 ? (piece.Fine, piece.FineObject) : (piece.Model, piece.Object);
+		_filled.Add( (model, some, shadow, old, made => { if ( seen == 2 ) piece.FineObject = made; else piece.Object = made; }) );
+	}
+
+	/// <summary>Shows other see-through parts of one copy, or none.</summary>
+	void View( Piece piece, int copy, Model clear )
+	{
+		piece.Clear ??= new (Model, SceneObject)[piece.Transforms.Length];
+		piece.Clear[copy].Object?.Delete();
+		piece.Clear[copy] = (clear, clear is null ? null : Prepare( new SceneObject( Scene.SceneWorld, clear, piece.Transforms[copy] ), false, true ));
+	}
+
+	/// <summary>Takes all of a piece out of the world.</summary>
+	static void Drop( Piece piece )
+	{
+		if ( piece.Model is null ) return;
+		piece.Object?.Delete();
+		piece.FineObject?.Delete();
+		foreach ( var (_, made) in piece.Clear ?? [] ) made?.Delete();
+		Hold( piece.Model, piece.Over, piece.Fine, piece.FineOver );
+		(piece.Model, piece.Over, piece.Fine, piece.FineOver, piece.Object, piece.FineObject, piece.Clear) = (null, null, null, null, null, null, null);
+		Array.Clear( piece.Seen );
 	}
 
 	/// <summary>Models and materials of what was taken out of the world, and when they can go.</summary>
 	static readonly Queue<(RealTimeUntil Due, object Held)> _retired = new();
 
 	/// <summary>
-	/// Takes an object out of the world. Its model stays for some seconds: the graphics card may still be drawing the
+	/// Keeps models that are no longer used for some seconds: the graphics card may still be drawing the
 	/// last frames, and lost its way when a whole map was let go of at once.
 	/// </summary>
+	static void Hold( params Model[] models ) => _retired.Enqueue( (5, models) );
+
+	/// <summary>Takes an object out of the world, for good.</summary>
 	static void Retire( SceneObject made )
 	{
 		if ( made is null ) return;
-		_retired.Enqueue( (5, made.Model) );
+		Hold( made.Model );
 		made.Delete();
 	}
 
-	/// <summary>Gives an object only the copies seen with it. The renderer keeps room for every copy of what is on, seen or not.</summary>
-	/// <returns>The object to use from now on: see <see cref="Fill(SceneObject, Transform[], bool)"/>.</returns>
-	SceneObject Place( SceneObject made, Piece piece, byte seen, int count, bool shadow )
-	{
-		if ( count == 0 ) return made;
-		var some = new Transform[count];
-		for ( int i = 0, n = 0; i < piece.Seen.Length; i++ ) if ( piece.Seen[i] == seen ) some[n++] = piece.Transforms[i];
-		return Fill( made, some, shadow );
-	}
-
 	/// <summary>
-	/// Objects to switch on or off, and those to take out of the world, two frames from now. Changing an object of many copies while it is
-	/// drawn makes the engine set up its list of all copies anew, which takes three frames of up to 130 ms. Filling one that is
-	/// off and switching it on in a later frame costs far less, but any change still costs something, whether one object or thousands.
-	/// So whatever is to change gets a twin, and all of them are switched at once, together with what goes.
+	/// Objects of many copies to be made, and what each takes the place of. Whenever an object comes into the world, on or off, or
+	/// changes there, the engine makes its lists of still objects anew, which takes it as long for one as for a thousand: hence all in one frame.
 	/// </summary>
-	readonly List<(SceneObject Object, bool On)> _turning = new();
-	readonly List<SceneObject> _leaving = new();
-	int _turnIn;
+	readonly List<(Model Model, Transform[] Places, bool Shadow, SceneObject Old, Action<SceneModelInstances> Into)> _filled = new();
 
-	void Turn( SceneObject made, bool on )
-	{
-		if ( made is not null && made.RenderingEnabled != on ) _turning.Add( (made, on) );
-	}
-
-	/// <summary>Gives an object other copies.</summary>
-	/// <returns>The object itself while it is off, else a twin that is yet to be switched on; the old one goes at that time.</returns>
-	SceneObject Fill( SceneObject made, Transform[] places, bool shadow )
-	{
-		if ( made.RenderingEnabled )
-		{
-			_leaving.Add( made );
-			made = Prepare( new SceneModelInstances( Scene.SceneWorld, made.Model ), shadow );
-		}
-		else if ( made.Flags.CastShadows != shadow ) made.Flags.CastShadows = shadow;
-		((SceneModelInstances)made).SetInstances( places );
-		return made;
-	}
-
-	/// <summary>Does what is due.</summary>
+	/// <summary>Does all that is due, in one frame.</summary>
 	void TurnAll()
 	{
-		foreach ( var (made, on) in _turning ) if ( made.IsValid() ) made.RenderingEnabled = on;
-		foreach ( var made in _leaving ) Retire( made );
-		_turning.Clear();
-		_leaving.Clear();
+		foreach ( var (model, places, shadow, old, into) in _filled )
+		{
+			Retire( old );
+			SceneModelInstances made = null;
+			if ( places.Length > 0 )
+			{
+				made = new( Scene.SceneWorld, model );
+				Prepare( made, shadow );
+				made.SetInstances( places );
+				made.RenderingEnabled = true;
+			}
+			into( made );
+		}
+		_filled.Clear();
+		foreach ( var (piece, copy, clear) in _views ) View( piece, copy, clear );
+		foreach ( var change in _changes ) change();
+		_views.Clear();
+		_changes.Clear();
 	}
 
 	/// <summary>Keeps what is around every player and enemy solid.</summary>
@@ -751,6 +879,7 @@ public sealed class MarathonMap : Component
 		public PlantPatch.Plant Kind;
 		public float End;
 		public Dictionary<(int X, int Y), List<Transform>> Squares = new();
+		public Model Made;
 		public SceneModelInstances Object;
 		/// <summary>The squares <see cref="Object"/> shows.</summary>
 		public (int, int)[] Shown = [];
@@ -801,12 +930,12 @@ public sealed class MarathonMap : Component
 			plant.Wanted = near.Length > 0;
 			if ( !plant.Wanted )
 			{
-				_leaving.Add( plant.Object );
-				plant.Object = null;
+				if ( plant.Object is not null ) _filled.Add( (null, [], false, plant.Object, _ => plant.Object = null) );
+				plant.Made = null;
 				plant.Shown = [];
 				continue;
 			}
-			if ( plant.Object is null )
+			if ( plant.Made is null )
 			{
 				if ( plant.Making ) continue;
 				plant.Making = true;
@@ -822,8 +951,7 @@ public sealed class MarathonMap : Component
 				plant.Squares[square].CopyTo( places, n );
 				n += plant.Squares[square].Count;
 			}
-			plant.Object = (SceneModelInstances)Fill( plant.Object, places, false );
-			Turn( plant.Object, true );
+			_filled.Add( (plant.Made, places, false, plant.Object, made => plant.Object = made) );
 		}
 		float Away( (int X, int Y) s ) => new Vector2( MathF.Max( 0, MathF.Abs( eye.x - (s.X + 0.5f) * PlantSquare ) - PlantSquare / 2 ), MathF.Max( 0, MathF.Abs( eye.y - (s.Y + 0.5f) * PlantSquare ) - PlantSquare / 2 ) ).Length;
 	}
@@ -837,13 +965,12 @@ public sealed class MarathonMap : Component
 		_ready.Enqueue( () =>
 		{
 			var model = builder is null ? null : MarathonMount.Holding( builder.Create() );
-			_made++;
-			_arrivals.Add( () =>
+			Arrive( () =>
 			{
 				plant.Making = false;
 				plant.Empty = model is null;
-				if ( model is not null && plant.Wanted ) plant.Object = (SceneModelInstances)Prepare( new SceneModelInstances( Scene.SceneWorld, model ), false );
-			} );
+				if ( plant.Wanted ) plant.Made = model;
+			}, model );
 		} );
 	}
 
@@ -943,6 +1070,8 @@ public sealed class MarathonMap : Component
 	/// then the engine goes over everything it draws; moving and colouring them costs nothing.
 	/// </summary>
 	readonly Stack<SceneLight> _outPoints = new(), _outSpots = new();
+	/// <summary>How many lights of each kind there are.</summary>
+	int _lit;
 	static readonly Vector3 Away = Vector3.Down * 5000 * Metre;
 
 	/// <summary>Lights the lamps nearest the camera. They come up and go out gradually at the edge of its range.</summary>
@@ -951,6 +1080,12 @@ public sealed class MarathonMap : Component
 		if ( !_lampsNext ) return;
 		_lampsNext = 0.1f;
 		eye /= Metre;
+		// All at once: later on each new one would be felt.
+		for ( ; _lit < Math.Min( _quality.Lamps, _lamps.Length ); _lit++ )
+		{
+			_outPoints.Push( new ScenePointLight( Scene.SceneWorld, Away, Metre, Color.Black ) );
+			_outSpots.Push( new SceneSpotLight( Scene.SceneWorld, Away, Color.Black ) );
+		}
 		foreach ( var light in _lamps ) light.Away = light.Lamp.Position.Distance( eye ) - light.Lamp.Reach;
 		var near = _lamps.Where( x => x.Away < LampRange ).OrderBy( x => x.Away ).Take( _quality.Lamps ).ToHashSet();
 		float edge = near.Count == _quality.Lamps ? near.Max( x => x.Away ) : LampRange;
@@ -969,13 +1104,11 @@ public sealed class MarathonMap : Component
 			if ( light.Object is null )
 			{
 				var at = lamp.Position * Metre;
-				if ( (lamp.Cone < 0 ? _outPoints : _outSpots).TryPop( out var again ) )
-				{
-					light.Object = again;
-					again.Position = at;
-					again.Radius = lamp.Reach * Metre;
-				}
-				else light.Object = lamp.Cone < 0 ? new ScenePointLight( Scene.SceneWorld, at, lamp.Reach * Metre, Color.Black ) : new SceneSpotLight( Scene.SceneWorld, at, Color.Black ) { Radius = lamp.Reach * Metre };
+				// Those that go out in this very pass may still hold some.
+				if ( !(lamp.Cone < 0 ? _outPoints : _outSpots).TryPop( out var again ) ) continue;
+				light.Object = again;
+				again.Position = at;
+				again.Radius = lamp.Reach * Metre;
 				if ( light.Object is SceneSpotLight spot )
 				{
 					spot.ConeInner = 5;
@@ -1004,12 +1137,13 @@ public sealed class MarathonMap : Component
 	protected override void OnUpdate()
 	{
 		if ( Application.IsDedicatedServer ) { _ready.Clear(); return; }
+		_surfaces?.Update();
 		while ( _retired.TryPeek( out var oldest ) && oldest.Due ) _retired.Dequeue();
 		var clock = System.Diagnostics.Stopwatch.StartNew();
 		Cost = default;
 		Take( 6 );
+		if ( Scene.Camera is { } eye ) _warmer.Update( Scene.SceneWorld, eye, _jumped < Arriving );
 		Breaking.RemoveAll( p => !p.IsValid() || !p.Fall() );
-		if ( _loaded && _nextRefined && !_refined.IsEmpty ) Better();
 
 		Cost.Made = clock.Elapsed.TotalMilliseconds;
 		if ( Scene.Camera is not { } camera ) return;
@@ -1024,7 +1158,6 @@ public sealed class MarathonMap : Component
 	{
 		var clock = System.Diagnostics.Stopwatch.StartNew();
 		while ( clock.Elapsed.TotalMilliseconds < 6 && _refined.TryDequeue( out var refine ) ) refine();
-		_nextRefined = Soon * 1.5f;
 	}
 
 	/// <summary>Milliseconds since the start of the last update by when pieces were made, lamps lit and pieces switched, for tests.</summary>
@@ -1043,13 +1176,16 @@ public sealed class MarathonMap : Component
 				_retired.Enqueue( (5, mount.MapMaterials.ToArray()) );
 				mount.MapMaterials.Clear();
 			}
-			_retired.Enqueue( (5, mount.RoughMaterials.ToArray()) );
+			_retired.Enqueue( (5, _surfaces) );
 			mount.RoughMaterials.Clear();
 		}
 		_ready.Clear();
+		_warmer.Clear();
 		_arrivals.Clear();
 		_refined.Clear();
 		_switching = null;
+		_views.Clear();
+		_changes.Clear();
 		foreach ( var piece in _pieces ) Drop( piece );
 		TurnAll();
 		_pieces = [];
@@ -1072,6 +1208,7 @@ public sealed class MarathonMap : Component
 		foreach ( var light in _outPoints.Concat( _outSpots ) ) light.Delete();
 		_outPoints.Clear();
 		_outSpots.Clear();
+		_lit = 0;
 		_lamps = [];
 		_solids = null;
 	}

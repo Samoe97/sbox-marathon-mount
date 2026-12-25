@@ -10,7 +10,6 @@ namespace Marathon.Game;
 /// <param name="Coarse">Levels of detail that end nearer than this, in metres, are left out: the next stands in for them.</param>
 /// <param name="Far">Those that end nearer than this are only there while the camera is near.</param>
 /// <param name="Ground">How near, in metres, a tile of ground has its finest level.</param>
-/// <param name="Levels">Most levels of detail a piece has.</param>
 /// <param name="Solid">Share of <see cref="MapKind.Solid"/>.</param>
 /// <param name="Walked">How far around enemies, in metres, there is a navigation mesh.</param>
 /// <param name="Kept">How much farther, in metres, pieces are kept than they are seen.</param>
@@ -21,13 +20,13 @@ namespace Marathon.Game;
 /// <param name="Plants">Share of the game's distance within which grass and plants are seen, and <paramref name="PlantLevel"/> their finest level of detail, 0 to 2.</param>
 /// <param name="Large">Pieces of a larger radius than this, in metres, are seen from as far as in the game on every map: walls and floors would leave holes.</param>
 /// <param name="Workers">How many threads make the map while it loads. Each has memory of its own to work in.</param>
-internal sealed record MapQuality( string Name, float Detail, float Sight, float Sizes, float Coarse, float Far, float Ground, int Levels, float Solid, float Walked, float Kept, float Margin, float Wide, int Lamps, float Shadows, int Workers, float Plants, int PlantLevel, float Large = 3 )
+internal sealed record MapQuality( string Name, float Detail, float Sight, float Sizes, float Coarse, float Far, float Ground, float Solid, float Walked, float Kept, float Margin, float Wide, int Lamps, float Shadows, int Workers, float Plants, int PlantLevel, float Large = 3 )
 {
 	static readonly MapQuality
-		Performance = new( "performance", 0.8f, 0.45f, 70, 12, 60, 50, 3, 0.4f, 40, 10, 27, 1, 32, 0.5f, 6, 0.6f, 1, 5 ),
-		Low = new( "low", 0.8f, 0.45f, 200, 4, 60, 90, 4, 0.55f, 50, 20, 32, 1.25f, 50, 0.75f, 8, 0.8f, 1 ),
-		Medium = new( "medium", 1, 0.7f, 400, 0, 60, 160, 8, 0.75f, 60, 35, 40, 2.5f, 80, 1, 12, 1, 1 ),
-		High = new( "high", 1, 1, 10000, 0, 40, 400, 8, 1, 60, 50, 40, 2.5f, 120, 1, 16, 1, 0 );
+		Performance = new( "performance", 0.8f, 0.45f, 70, 12, 60, 50, 0.4f, 40, 10, 27, 1, 32, 0.5f, 6, 0.6f, 1, 5 ),
+		Low = new( "low", 0.8f, 0.45f, 200, 4, 60, 90, 0.55f, 50, 20, 32, 1.25f, 50, 0.75f, 8, 0.8f, 1 ),
+		Medium = new( "medium", 1, 0.7f, 400, 0, 60, 160, 0.75f, 60, 35, 40, 2.5f, 80, 1, 12, 1, 1 ),
+		High = new( "high", 1, 1, 10000, 0, 40, 400, 1, 60, 50, 40, 2.5f, 120, 1, 16, 1, 0 );
 
 	public static MapQuality Current => MapSettings.Quality switch
 	{

@@ -24,17 +24,23 @@ public sealed class DxilMaterial
 	/// <summary>Number of the value every lamp of a map is multiplied by.</summary>
 	const int LampsOn = 0x8F;
 
+	/// <summary>Number of the clock among the values of the frame.</summary>
+	const int Time = 1;
+
 	/// <summary>How far something made of light has formed: a pattern eats it away below 1.</summary>
 	public const uint Formed = 0xAB1B151B;
 
 	readonly byte[] _d;
 	readonly Dictionary<uint, float> _values;
+	readonly float _time;
 
 	/// <param name="values">What the running game would set; everything else is 0, and the power is on.</param>
 	/// <param name="read">Reads the data a tag stands for.</param>
-	public DxilMaterial( byte[] d, Dictionary<uint, float> values = null, Func<uint, byte[]> read = null )
+	/// <param name="time">Seconds, for what moves.</param>
+	public DxilMaterial( byte[] d, Dictionary<uint, float> values = null, Func<uint, byte[]> read = null, float time = 0 )
 	{
 		_d = d;
+		_time = time;
 		_values = values;
 		Shader = BitConverter.ToUInt32( d, 0x278 );
 		var stored = Vectors( 0x2C8 );
@@ -129,6 +135,7 @@ public sealed class DxilMaterial
 				case 0x58: temporary[code[i + 1]] = stack.Pop(); i += 2; break;
 				case 0x68: stack.Push( new( 10 ) ); i += 4; break; // a texture's mip count
 				case 0x69 or 0x6A: stack.Push( Vec4.One ); i += 4; break; // tiles of an animated texture
+				case 0x4A when Short( code ) == Time: stack.Push( new( _time ) ); i += 3; break;
 				case 0x4A or 0x4B: stack.Push( default ); i += 3; break; // from the frame or view
 				case 0x4C: for ( int k = 0; k < 4; k++ ) stack.Push( default ); i += 3; break;
 				case 0x4D: resource = -1; i += 3; break;

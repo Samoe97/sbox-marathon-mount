@@ -29,34 +29,30 @@ Weapons, enemies, characters, props and all five maps work in the normal game. W
   early. Keeping models and materials 5 s longer (`MarathonMap.Retire`) may put it off but doesn't cure it. Next step: start the editor with
   `-borealisvulkan-bufferaddresses`, as the log suggests. Until then, restart s&box after a few maps.
 - **Changing from one large map to another** doesn't free the first one's memory quickly: Cryo Archive to Perimeter reached 20 GB, Perimeter to Dire Marsh 18.6 GB.
-- **Cryo Archive:** its smaller pieces disappear at half the game's distance (walls and floors only on performance) and only 70 m around is solid (`MapCatalog.cs`), to save memory. Metal
-  gratings show rainbow-coloured blocks: one family of materials that share texture `80A5EB87` (80A82D37, 80A82CD6, 80A83517, 80A82E70 and
-  others); `tools/measure/bakehash.body` helps to look into it.
+- **Cryo Archive:** its smaller pieces disappear at half the game's distance (walls and floors only on performance) and only 70 m around is solid (`MapCatalog.cs`), to save memory.
 - **About twenty runner skins** are called "Unlisted NN", because their names aren't known.
 
 ## Maps: speed and memory
 
-Measured with an i7-14700, an RTX 4060 Ti 8 GB and 32 GB of memory, in the editor at 3440x1440, running at 8 m/s for 10 s.
-Memory is the editor's private memory; the editor alone takes 7.4 to 8 GB of it.
+Measured with an i7-14700, an RTX 4060 Ti 8 GB and 32 GB of memory, in the editor (game view 2738x922), on performance, with all add-ons switched off, running at 8 m/s
+for 24 s (`tools/measure/hitches.cs`). Memory is what the whole editor takes, most of it its own.
 
-| Map, on performance | Frames a second | Worst frame | Over 40 ms, in 10 s | Peak memory |
-| --- | --- | --- | --- | --- |
-| Sanctuary | 101 | 33 ms | 0 | 8.6 GB |
-| Perimeter | 103 | 48 ms | 1 | 10.6 GB |
-| Dire Marsh | 95 | 128 ms | 4 (15 in 40 s) | 11.2 GB |
-| Outpost | 93 | 73 ms | 8 | 11.1 GB |
-| Cryo Archive | 86 | 63 ms | 3 | 11.8 GB |
+| Map | Frames a second | 99 of 100 frames under | Worst frame | Over 25 ms | Memory |
+| --- | --- | --- | --- | --- | --- |
+| Dire Marsh | 124 | 13.9 ms | 23 ms | 0 | 9 GB |
+| Night Marsh | 121 | 14.5 ms | 41 ms | 2 | 8.8 GB |
+| Cryo Archive | 158 | 11.3 ms | 25 ms | 1 | 10 GB |
+| Outpost | 118 | 14.6 ms | 28 ms | 2 | 9.5 GB |
+| Perimeter | 132 | 11.9 ms | 20 ms | 0 | 9.7 GB |
+| Sanctuary | 188 | 9.0 ms | 20 ms | 0 | 5.8 GB |
 
-The table is from before plants and the light of rooms. Since then, with materials stored: Perimeter on performance 106 fps, worst 35 ms, 10.7 GB; on low, Dire Marsh 83 fps,
-with six frames over 33 ms, and Cryo Archive 50, with 19.
-With water, glass, markings and twins, a run of 35 s over Dire Marsh on performance: 104 fps, 35 frames over 25 ms, 18 over 40, worst 112 ms
-(before the twins: 104, 35, 11 and 160). The worst frames are shorter, the number of slow ones is not lower. Cryo Archive, also on performance: 83 fps over 25 s, 10 frames over 40 ms, worst 72.
-Open: during a run the engine reads many model files on its worker threads. Models made in code do not cause it; the trigger is not known.
+One frame on all six maps took more than 40 ms. What is left shows in frames in which the mount does nothing: one of 20 to 28 ms about once a second while Steam records the game in the background.
+Add-ons count too: with many of them on, Cryo Archive ran at half the speed.
 
-Dire Marsh on low, before: 85 fps, worst 108 ms, 10 over 40 ms. Jumping between far places in quick succession piles up more: Outpost reached 12.9 GB that way.
+Jumping between far places in quick succession piles up more: Outpost reached 12.9 GB that way.
 On performance a standing Perimeter takes about 1.6 GB, Dire Marsh 2.0 and Outpost 2.15; Outpost on high 4.2.
 
-What slows a map down is the engine setting up everything it draws anew, 50 to 80 ms each time. See "What costs a frame" in `maps.md`.
+What slows a map down is the engine setting up everything it draws anew. See "What costs a frame" in `maps.md`.
 
 What takes the memory: the engine keeps a copy of every mesh in ordinary memory (715 MB on Dire Marsh) besides the one on the
 graphics card, and the mount can't make it let go. Collision and garbage from making things come next. Textures are only half a gigabyte.

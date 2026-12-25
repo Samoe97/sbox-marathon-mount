@@ -24,7 +24,8 @@ The shader writes three targets: colour; normal, whose length is the smoothness;
 - Most materials turn out to be one of the game's textures with a tint, or a plain colour. Only the rest get pictures of their own.
 - Results are cached on disk. A new material costs 0.3 to 1 s, once.
 - **Raise `Version` in `MaterialBake.cs` whenever the result changes**, or old results stay in use.
-- Three materials (`80ADE9FA`, `80AD2EF4`, `80B28729`) have loops in their shaders, which the runner can't do. `MaterialBuilder.cs` builds those from their textures.
+- The runner follows loops, up to 4,096 rounds. In three materials (`80ADE9FA`, `80AD2EF4`, `80B28729`) a loop uses a value before the file defines it, which `Dxil.cs` can't read; `MaterialBuilder.cs` builds those from their textures.
+- What the runner can't do is stored too, with `DxilRunner.Version`. Raise that when it learns something, and those materials are tried again.
 
 - Guns and people keep the game's full-size surface texture: metalness from its red, smoothness from its alpha, each with the scale and offset that match the baked result (`FitSurface`). The colour texture's alpha is their baked shadow.
 
@@ -64,7 +65,7 @@ Glass and light also need the frame's buffers: buffer 13 register 1 is the expos
 ## Leaves
 
 Target 2's blue is how much light comes through, for leaves and grass between 0.16 and 0.48, at most 0.8. `MaterialBake` keeps its middle value for materials
-of plants, and `marathon.shader` (`Leaf`) lights them from behind with it. `Sways` bends them in a wind that is the mount's own: the game does it in the vertex shader with numbers it fills in as it runs.
+of plants, and `marathon.shader` (`Leaf`) lights them from behind with it, for scenery without holes `marathon_map.shader` (`Through`). `Sways` bends them in a wind that is the mount's own: the game does it in the vertex shader with numbers it fills in as it runs.
 
 ## Traps
 

@@ -19,7 +19,7 @@ internal static class MaterialBuilder
 	internal const string Shader = "shaders/marathon.shader";
 
 	/// <summary>Average colours decide what a texture is; they come from its smallest mips.</summary>
-	readonly record struct Map( uint Tag, TigerTexture Info, Color Average )
+	internal readonly record struct Map( uint Tag, TigerTexture Info, Color Average )
 	{
 		public bool IsColor => Info.Format is 72 or 75 or 78 or 99;
 		public bool IsNormal => !IsColor && Info.Format is 98 or 83 or 84 && MathF.Abs( Average.r - 0.5f ) < 0.06f && MathF.Abs( Average.g - 0.5f ) < 0.06f && Average.b > 0.6f;
@@ -31,6 +31,18 @@ internal static class MaterialBuilder
 
 	/// <summary>Plain white, on every gun: the places for stickers, which the game fills or leaves out.</summary>
 	const uint EmptySticker = 0x80AB6A6F;
+
+	/// <summary>
+	/// The textures that may be an object's own, with their average colours. Those are kept, so asking on another thread
+	/// beforehand spares the main one from reading a dozen textures for a material whose shader can't be run.
+	/// </summary>
+	public static List<Map> Maps( MarathonMount mount, uint[] tags )
+	{
+		var maps = new List<Map>();
+		foreach ( var tag in tags )
+			if ( mount.TextureInfo( tag ) is { } info && info.Width >= 32 && info.Height >= 32 ) maps.Add( new Map( tag, info, Average( mount, tag, info ) ) );
+		return maps;
+	}
 
 	/// <returns>Null for a material that isn't to be drawn.</returns>
 	public static Material Build( MarathonMount mount, uint hash, bool blended, int paint = 0 )
@@ -58,9 +70,7 @@ internal static class MaterialBuilder
 		}
 		else
 		{
-			var maps = new List<Map>();
-			foreach ( var tag in tags )
-				if ( mount.TextureInfo( tag ) is { } info && info.Width >= 32 && info.Height >= 32 ) maps.Add( new Map( tag, info, Average( mount, tag, info ) ) );
+			var maps = Maps( mount, tags );
 
 			// Small colour textures further down the table are noise and patterns, not the object's own.
 			var c = maps.FirstOrDefault( m => m.IsColor && (m.Tag == tags[0] || (m.Info.Width >= 1024 && !m.IsMask)) );
@@ -97,9 +107,16 @@ internal static class MaterialBuilder
 		return material;
 	}
 
-	internal static Material Apply( MarathonMount mount, Material material, MaterialBake bake )
+	/// <summary>The textures of a bake, which are null where it has none.</summary>
+	internal static (Texture Color, Texture Normal, Texture Surface) Textures( MarathonMount mount, MaterialBake bake )
 	{
 		static Texture Load( byte[] file ) => file is null ? null : TextureLoader.FromDds( () => new MemoryStream( file ) );
+		return (Load( bake.ColorFile ) ?? mount.LoadTexture( bake.Color ), Load( bake.NormalFile ) ?? mount.LoadTexture( bake.Normal ), Load( bake.SurfaceFile ) ?? mount.LoadTexture( bake.Surface ));
+	}
+
+	internal static Material Apply( MarathonMount mount, Material material, MaterialBake bake )
+	{
+		var (color, normal, surface) = Textures( mount, bake );
 
 		if ( bake.Cutout ) material.SetFeature( "F_CUTOUT", 1 );
 		if ( bake.Translucency > 0 ) material.SetFeature( "F_LEAF", 1 );
@@ -109,15 +126,13 @@ internal static class MaterialBuilder
 		material.Set( "OpacityInRed", bake.OpacityInRed ? 1f : 0f );
 		material.Set( "OpacityScale", bake.OpacityScale );
 		material.Set( "OpacityOffset", bake.OpacityOffset );
-		material.Set( "Color", Load( bake.ColorFile ) ?? mount.LoadTexture( bake.Color ) ?? Texture.White );
+		material.Set( "Color", color ?? Texture.White );
 		material.Set( "BaseColor", bake.Scale );
 		material.Set( "BaseOffset", bake.Offset );
 
-		var normal = Load( bake.NormalFile ) ?? mount.LoadTexture( bake.Normal );
 		material.Set( "Normal", normal ?? Texture.White );
 		material.Set( "HasNormal", normal is null ? 0f : 1f );
 
-		var surface = Load( bake.SurfaceFile ) ?? mount.LoadTexture( bake.Surface );
 		material.Set( "Surface", surface ?? Texture.White );
 		material.Set( "HasSurface", surface is null ? 0f : 1f );
 		material.Set( "SurfaceLayout", bake.SurfaceFile is null ? 3f : 2f );

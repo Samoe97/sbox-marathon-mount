@@ -3,10 +3,13 @@ namespace Marathon.Formats;
 /// <summary>
 /// Runs a pixel shader for a square of pixels at once. Every value is an array with one number per
 /// pixel, or a single number where all pixels agree, which most of a material's arithmetic does.
-/// Both sides of a branch are run and joined afterwards. Loops aren't supported.
+/// Both sides of a branch are run and joined afterwards. A loop is run until every pixel has left it; each keeps the values it left with.
 /// </summary>
 public sealed class DxilRunner
 {
+	/// <summary>Raised when it can run shaders that it couldn't before.</summary>
+	internal const byte Version = 2;
+
 	/// <summary>A texture's mips as linear RGBA floats, largest first.</summary>
 	public sealed record Image( int Width, int Height, float[][] Mips );
 
@@ -30,6 +33,8 @@ public sealed class DxilRunner
 		internal readonly bool[][] Live;
 		internal readonly int[] Last;
 		internal readonly HashSet<int> Repeated = new();
+		/// <summary>For a block that a loop starts with, the last one that goes back to it; -1 for any other.</summary>
+		internal readonly int[] Ends;
 		internal readonly Stack<float[]> Free = new();
 		readonly List<float[]> _all = new();
 
@@ -69,29 +74,54 @@ public sealed class DxilRunner
 			var needed = new bool[shader.Values.Count];
 			Last = new int[shader.Values.Count];
 			Live = new bool[shader.Blocks.Count][];
-			int number = 0;
-			foreach ( var block in shader.Blocks ) number += block.Count;
-			var extracted = new HashSet<(int, int)>();
-			for ( int b = shader.Blocks.Count - 1; b >= 0; b-- )
-			{
-				var block = shader.Blocks[b];
-				Live[b] = new bool[block.Count];
-				for ( int k = block.Count - 1; k >= 0; k-- )
+			Ends = new int[shader.Blocks.Count];
+			Array.Fill( Ends, -1 );
+			for ( int b = 0; b < shader.Blocks.Count; b++ )
+				foreach ( var i in shader.Blocks[b] )
 				{
-					number--;
-					var i = block[k];
-					bool live = i.Result >= 0 && needed[i.Result] || i.Op is Dxil.Op.Branch or Dxil.Op.Switch or Dxil.Op.Return or Dxil.Op.Memory;
-					if ( i.Op == Dxil.Op.Call ) live |= i.Code == 82 || i.Code == 5 && outputs.Contains( Bits( i.Args[1] ) * 4 + Bits( i.Args[3] ) );
-					if ( !(Live[b][k] = live) ) continue;
-					if ( i.Op == Dxil.Op.Extract && !extracted.Add( (i.Args[0], i.Code) ) ) Repeated.Add( i.Args[0] );
-					for ( int a = 0; a < i.Args.Length; a++ )
+					if ( i.Op == Dxil.Op.Branch ) for ( int a = 0; a < Math.Min( i.Args.Length, 2 ); a++ ) Back( b, i.Args[a] );
+					if ( i.Op == Dxil.Op.Switch ) for ( int a = 1; a < i.Args.Length; a += 2 ) Back( b, i.Args[a] );
+				}
+			void Back( int from, int to ) { if ( to <= from ) Ends[to] = Math.Max( Ends[to], from ); }
+
+			// A loop's start needs what comes after it: go over it until nothing more is needed.
+			bool loops = Ends.Any( x => x >= 0 );
+			for ( int before = -1, now = 0; before != now; before = now, now = needed.Count( x => x ) )
+			{
+				Mark();
+				if ( !loops ) break;
+			}
+
+			void Mark()
+			{
+				Array.Clear( Last );
+				int number = 0;
+				foreach ( var block in shader.Blocks ) number += block.Count;
+				var extracted = new HashSet<(int, int)>();
+				for ( int b = shader.Blocks.Count - 1; b >= 0; b-- )
+				{
+					var block = shader.Blocks[b];
+					bool inLoop = false;
+					for ( int h = 0; h <= b; h++ ) inLoop |= Ends[h] >= b;
+					Live[b] = new bool[block.Count];
+					for ( int k = block.Count - 1; k >= 0; k-- )
 					{
-						// The other numbers of these are blocks.
-						if ( i.Op == Dxil.Op.Phi && a % 2 == 1 || i.Op == Dxil.Op.Branch && a != 2 || i.Op == Dxil.Op.Switch && a % 2 == 1 ) continue;
-						int id = i.Args[a];
-						if ( id < 0 || id >= needed.Length ) continue;
-						needed[id] = true;
-						if ( Last[id] == 0 ) Last[id] = number;
+						number--;
+						var i = block[k];
+						bool live = i.Result >= 0 && needed[i.Result] || i.Op is Dxil.Op.Branch or Dxil.Op.Switch or Dxil.Op.Return or Dxil.Op.Memory;
+						if ( i.Op == Dxil.Op.Call ) live |= i.Code == 82 || i.Code == 5 && outputs.Contains( Bits( i.Args[1] ) * 4 + Bits( i.Args[3] ) );
+						if ( !(Live[b][k] = live) ) continue;
+						if ( i.Op == Dxil.Op.Extract && !extracted.Add( (i.Args[0], i.Code) ) ) Repeated.Add( i.Args[0] );
+						for ( int a = 0; a < i.Args.Length; a++ )
+						{
+							// The other numbers of these are blocks.
+							if ( i.Op == Dxil.Op.Phi && a % 2 == 1 || i.Op == Dxil.Op.Branch && a != 2 || i.Op == Dxil.Op.Switch && a % 2 == 1 ) continue;
+							int id = i.Args[a];
+							if ( id < 0 || id >= needed.Length ) continue;
+							needed[id] = true;
+							// What is last used in a loop may be used again there, and is kept.
+							if ( Last[id] == 0 ) Last[id] = inLoop ? -1 : number;
+						}
 					}
 				}
 			}
@@ -241,38 +271,102 @@ public sealed class DxilRunner
 	Value Or( Value a, Value b ) => a is null ? b : Map<Either>( a, b );
 	Value Not( Value a ) => Map<Differ>( a, True );
 
+	/// <summary>More rounds than any material takes.</summary>
+	const int MostRounds = 4096;
+
 	/// <summary>One at a time for each plan: the outputs are good until the plan's next run.</summary>
 	public void Run()
 	{
 		_plan.Reset();
-		int number = 0;
+		var starts = new int[_shader.Blocks.Count];
+		for ( int b = 1; b < starts.Length; b++ ) starts[b] = starts[b - 1] + _shader.Blocks[b - 1].Count;
+		int rounds = 0;
 		for ( int b = 0; b < _shader.Blocks.Count; b++ )
 		{
-			int first = number;
-			number += _shader.Blocks[b].Count;
 			Value mask = b == 0 ? True : null;
 			for ( int from = 0; from < _shader.Blocks.Count && b > 0; from++ )
 				if ( _edges.TryGetValue( (from, b), out var edge ) ) mask = Or( mask, edge );
-			if ( Never( mask ) ) continue;
-			for ( int k = 0; k < _shader.Blocks[b].Count; k++ )
+			if ( !Never( mask ) ) Block( b, mask, starts[b] );
+			b = Again( b, ref rounds );
+		}
+	}
+
+	void Block( int b, Value mask, int first )
+	{
+		var block = _shader.Blocks[b];
+		int k = 0;
+		if ( _plan.Ends[b] >= 0 )
+		{
+			// These take each other's values from the round before, so all are read before any is written.
+			var made = new List<(Dxil.Instruction, Value)>();
+			for ( ; k < block.Count && block[k].Op == Dxil.Op.Phi; k++ ) if ( _plan.Live[b][k] ) made.Add( (block[k], Joined( b, block[k].Args )) );
+			foreach ( var (_, value) in made ) value.Shared = true;
+			foreach ( var (i, value) in made ) Keep( i, mask, value );
+			for ( int from = 0; from < _shader.Blocks.Count; from++ ) _edges.Remove( (from, b) );
+		}
+		for ( ; k < block.Count; k++ )
+		{
+			if ( !_plan.Live[b][k] ) continue;
+			var i = block[k];
+			Step( b, mask, i );
+			foreach ( int id in i.Args )
 			{
-				if ( !_plan.Live[b][k] ) continue;
-				var i = _shader.Blocks[b][k];
-				Step( b, mask, i );
-				foreach ( int id in i.Args )
-				{
-					if ( id < 0 || id >= _values.Length || _plan.Last[id] != first + k || _values[id] is not { Named: true } spent ) continue;
-					Give( spent );
-					_values[id] = null;
-				}
+				if ( id < 0 || id >= _values.Length || _plan.Last[id] != first + k || _values[id] is not { Named: true } spent ) continue;
+				Give( spent );
+				_values[id] = null;
 			}
 		}
 	}
 
-	void Edge( int from, int to, Value mask )
+	/// <summary>After the last block of a loop that some pixels are still in, the one to go on behind: the one before its first.</summary>
+	int Again( int block, ref int rounds )
 	{
-		if ( to <= from ) throw new NotSupportedException( "loop" );
-		_edges[(from, to)] = _edges.TryGetValue( (from, to), out var known ) ? Or( known, mask ) : mask;
+		for ( int start = block; start >= 0; start-- )
+		{
+			if ( _plan.Ends[start] != block ) continue;
+			Value left = null;
+			for ( int from = start; from <= block; from++ ) if ( _edges.TryGetValue( (from, start), out var edge ) ) left = Or( left, edge );
+			if ( Never( left ) || !Array.Exists( left.F, x => Int( x ) != 0 ) ) continue;
+			if ( ++rounds > MostRounds ) throw new NotSupportedException( "a loop without an end" );
+			foreach ( var way in _edges.Keys.Where( x => x.From >= start && x.From <= block && x.To > start && x.To <= block ).ToArray() ) _edges.Remove( way );
+			return start - 1;
+		}
+		return block;
+	}
+
+	void Edge( int from, int to, Value mask ) => _edges[(from, to)] = _edges.TryGetValue( (from, to), out var known ) ? Or( known, mask ) : mask;
+
+	/// <summary>The value a pixel brings from where it comes from.</summary>
+	Value Joined( int block, int[] a )
+	{
+		Value result = null;
+		for ( int k = 0; k < a.Length; k += 2 )
+		{
+			if ( !_edges.TryGetValue( (a[k + 1], block), out var edge ) || Never( edge ) ) continue;
+			result = result is null ? Get( a[k] ) : Pick( edge, Get( a[k] ), result );
+		}
+		return result ?? Single( 0 );
+	}
+
+	/// <summary>A value of the next round for the pixels that are still in the loop, and the one from before for the others.</summary>
+	Value Merge( Value mask, Value now, Value before )
+	{
+		if ( mask.Uniform || now.Resource is not null ) return now;
+		if ( now.Parts is null ) return Pick( mask, now, before );
+		var parts = new Value[now.Parts.Length];
+		for ( int i = 0; i < parts.Length; i++ ) parts[i] = Merge( mask, now.Parts[i], before.Parts[i] );
+		return new Value { F = [0], Parts = parts };
+	}
+
+	void Keep( Dxil.Instruction i, Value mask, Value result )
+	{
+		if ( i.Result < 0 || result is null ) return;
+		if ( _values[i.Result] is { } before ) result = Merge( mask, result, before );
+		if ( result.Named ) result.Shared = true;
+		result.Named = true;
+		// Parts taken out more than once, or from more than one place, stay.
+		if ( result.Parts is not null && (i.Op != Dxil.Op.Call || _plan.Repeated.Contains( i.Result )) ) foreach ( var part in result.Parts ) part.Shared = true;
+		_values[i.Result] = result;
 	}
 
 	void Step( int block, Value mask, Dxil.Instruction i )
@@ -297,14 +391,7 @@ public sealed class DxilRunner
 					_ => v
 				};
 				break;
-			case Dxil.Op.Phi:
-				for ( int k = 0; k < a.Length; k += 2 )
-				{
-					if ( !_edges.TryGetValue( (a[k + 1], block), out var edge ) || Never( edge ) ) continue;
-					result = result is null ? Get( a[k] ) : Pick( edge, Get( a[k] ), result );
-				}
-				result ??= Single( 0 );
-				break;
+			case Dxil.Op.Phi: result = Joined( block, a ); break;
 			case Dxil.Op.Branch:
 				if ( a.Length == 1 ) Edge( block, a[0], mask );
 				else
@@ -328,12 +415,7 @@ public sealed class DxilRunner
 			case Dxil.Op.Call: result = Call( i.Code, a, mask ); break;
 			case Dxil.Op.Memory: throw new NotSupportedException( "an array" );
 		}
-		if ( i.Result < 0 || result is null ) return;
-		if ( result.Named ) result.Shared = true;
-		result.Named = true;
-		// Parts taken out more than once, or from more than one place, stay.
-		if ( result.Parts is not null && (i.Op != Dxil.Op.Call || _plan.Repeated.Contains( i.Result )) ) foreach ( var part in result.Parts ) part.Shared = true;
-		_values[i.Result] = result;
+		Keep( i, mask, result );
 	}
 
 	Value Binary( int code, Value a, Value b, bool isFloat )
@@ -374,6 +456,8 @@ public sealed class DxilRunner
 			4 or 12 => static ( x, y ) => Bits( x < y ? 1 : 0 ),
 			5 or 13 => static ( x, y ) => Bits( x <= y ? 1 : 0 ),
 			6 or 14 => static ( x, y ) => Bits( x != y ? 1 : 0 ),
+			7 => static ( x, y ) => Bits( float.IsNaN( x ) || float.IsNaN( y ) ? 0 : 1 ),
+			8 => static ( x, y ) => Bits( float.IsNaN( x ) || float.IsNaN( y ) ? 1 : 0 ),
 			32 => static ( x, y ) => Bits( Int( x ) == Int( y ) ? 1 : 0 ),
 			33 => static ( x, y ) => Bits( Int( x ) != Int( y ) ? 1 : 0 ),
 			34 => static ( x, y ) => Bits( (uint)Int( x ) > (uint)Int( y ) ? 1 : 0 ),

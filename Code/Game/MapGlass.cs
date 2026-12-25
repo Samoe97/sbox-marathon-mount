@@ -69,6 +69,7 @@ public sealed class MapPane : Component, Component.IDamageable
 	const float Strength = 60;
 	/// <summary>The game's sounds for a crack and for shattering.</summary>
 	const uint CrackSound = 0x80B822B5, ShatterSound = 0x80B822F3, FallSound = 0x80B822B8;
+	internal static readonly uint[] Sounds = [CrackSound, ShatterSound, FallSound];
 	/// <summary>How long pieces fall, in seconds, and how many. The game moves them with its own physics; this is the mount's.</summary>
 	const float Falling = 1.6f;
 	const int Pieces = 7;
@@ -111,7 +112,6 @@ public sealed class MapPane : Component, Component.IDamageable
 	async Task Prepare()
 	{
 		_prepared = true;
-		Audio.MarathonAudio.Preload( [CrackSound, ShatterSound, FallSound] );
 		await Owner.Glass( Kind.Model, Kind.Owner, Kind.Cracked );
 		await Owner.Glass( Kind.Model, Kind.Owner, Kind.Shards );
 		foreach ( var (chunk, owner) in Kind.Chunks )

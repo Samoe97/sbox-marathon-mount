@@ -145,38 +145,63 @@ public static class MarathonAudio
 		return _banks[soundTag] = (bank, files);
 	}
 
-	/// <summary>Queues an event's files to be rebuilt a few at a time, so the first shot doesn't stall.</summary>
+	/// <summary>Queues an event's files to be rebuilt one after another, so the first shot isn't late.</summary>
 	public static void Preload( IEnumerable<uint> soundTags )
 	{
 		foreach ( uint tag in soundTags )
 			if ( tag != 0 && Bank( tag ).Files is { } files )
 				foreach ( uint file in files.Values ) if ( !_files.ContainsKey( file ) ) _waiting.Enqueue( file );
-	}
-
-	/// <summary>Works through the preload queue; call once a frame.</summary>
-	public static void Tick()
-	{
-		if ( _loading || _waiting.Count == 0 ) return;
-		_loading = true;
-		_ = LoadNext( _waiting.Dequeue() );
+		if ( !_loading ) _ = LoadWaiting();
 	}
 
 	static bool _loading;
+	/// <summary>Seconds between two files that nobody waits for.</summary>
+	const float Apart = 0.1f;
 
-	/// <summary>Rebuilds a file on a worker thread; only handing it to the engine happens on the main one.</summary>
-	static async Task LoadNext( uint wem )
+	static async Task LoadWaiting()
 	{
+		_loading = true;
 		try
 		{
-			lock ( _lock ) { if ( _files.ContainsKey( wem ) ) return; }
-			var mount = MarathonMount.Current;
-			var ogg = await GameTask.RunInThreadAsync( () => mount?.ReadTag( wem ) is { } d ? WwiseVorbis.ToOgg( d, VorbisCodebooks.Data ) : null );
-			lock ( _lock ) { if ( _files.ContainsKey( wem ) ) return; }
-			var file = ogg is null ? null : SoundFile.FromOgg( $"marathon/audio/{wem:x8}.ogg", ogg );
-			lock ( _lock ) _files[wem] = file;
+			while ( _waiting.TryDequeue( out uint wem ) )
+			{
+				if ( _files.ContainsKey( wem ) ) continue;
+				await Fetch( wem );
+				// The engine unpacks each on the main thread, which takes it up to 15 ms.
+				if ( MapModels.Hurry ) await GameTask.Yield();
+				else await GameTask.DelaySeconds( Apart );
+			}
 		}
-		catch ( Exception e ) { Log.Warning( $"Marathon: sound {wem:x8}: {e.Message}" ); }
 		finally { _loading = false; }
+	}
+
+	static readonly Dictionary<uint, Task<SoundFile>> _fetching = new();
+
+	/// <summary>A sound file, rebuilt on a worker thread if it isn't loaded yet; only handing it to the engine happens on the main one.</summary>
+	static Task<SoundFile> Fetch( uint wem )
+	{
+		lock ( _lock ) if ( _files.TryGetValue( wem, out var known ) ) return Task.FromResult( known );
+		if ( _fetching.TryGetValue( wem, out var under ) ) return under;
+		var made = Make();
+		if ( !made.IsCompleted ) _fetching[wem] = made;
+		return made;
+
+		async Task<SoundFile> Make()
+		{
+			SoundFile file = null;
+			try
+			{
+				var mount = MarathonMount.Current;
+				var ogg = await GameTask.RunInThreadAsync( () => mount?.ReadTag( wem ) is { } d ? WwiseVorbis.ToOgg( d, VorbisCodebooks.Data ) : null );
+				await GameTask.MainThread();
+				lock ( _lock ) if ( _files.TryGetValue( wem, out var known ) ) return known;
+				file = ogg is null ? null : SoundFile.FromOgg( $"marathon/audio/{wem:x8}.ogg", ogg );
+				lock ( _lock ) _files[wem] = file;
+			}
+			catch ( Exception e ) { Log.Warning( $"Marathon: sound {wem:x8}: {e.Message}" ); }
+			finally { _fetching.Remove( wem ); }
+			return file;
+		}
 	}
 
 	/// <summary>Sounds started by one event, so that it can be stopped.</summary>
@@ -214,7 +239,7 @@ public static class MarathonAudio
 	static async Task Start( Playing playing, SoundBank.Voice voice, uint wem, Vector3? position )
 	{
 		if ( voice.Delay > 0.005f ) await GameTask.DelaySeconds( voice.Delay );
-		if ( playing.Stopped || Load( wem ) is not { } file ) return;
+		if ( playing.Stopped || await Fetch( wem ) is not { } file || playing.Stopped ) return;
 		do
 		{
 			var handle = Sound.PlayFile( file, 1f );

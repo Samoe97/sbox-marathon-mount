@@ -17,32 +17,77 @@ internal static class MapModels
 	/// </summary>
 	const float PerMetre = 100 * Metre / 1920;
 
-	/// <summary>A piece of scenery. Beyond its last level of detail comes an empty one, so the graphics card hides it by itself.</summary>
+	/// <summary>
+	/// A piece of scenery, or several that stand together as one. What has the same material becomes one mesh, in a single level of detail:
+	/// the renderer keeps a list entry for every level of every mesh, and makes coarser ones by itself of a model that has only one.
+	/// </summary>
+	/// <param name="members">The pieces, and where in the model each of them stands.</param>
 	/// <param name="fine">With the levels of detail that are only seen from close by. They hold most of a map's triangles, so pieces are first
 	/// made without: the next level stands in for them.</param>
-	/// <returns>The piece, and within how many metres it should be made again with its finest level (0 for never).</returns>
-	public static async Task<(ModelBuilder Builder, ModelBuilder Clear, float Detail)?> Scenery( MarathonMount mount, uint tag, bool fine )
+	/// <returns>What is solid, what is see-through, within how many metres it should be made again with its finest level (0 for never), and
+	/// the rows of <see cref="Surfaces"/> it is made of, with how many metres of it a picture covers.</returns>
+	public static async Task<(ModelBuilder Builder, ModelBuilder Clear, float Detail, (int Row, float Metres)[] Rows)?> Scenery( MarathonMount mount, (uint Tag, Transform[] Places)[] members, bool fine )
 	{
-		var mesh = StaticMesh.Read( mount.ReadTag( tag ), mount.ReadTag );
-		if ( mesh is null ) return null;
-
-		var buffers = new Dictionary<uint, (byte[] Data, int Length)>();
-		(byte[] Data, int Length) Read( uint header )
+		var heaps = new Dictionary<Material, Heap>();
+		var rows = new Dictionary<int, float>();
+		var clear = Model.Builder.WithName( $"marathon_clear_{members[0].Tag:x8}" );
+		var builder = Model.Builder.WithName( $"marathon_scenery_{members[0].Tag:x8}" );
+		bool any = false, anyClear = false;
+		float detail = 0;
+		foreach ( var (tag, places) in members )
 		{
-			if ( !buffers.TryGetValue( header, out var known ) ) buffers[header] = known = header == 0xFFFFFFFF ? default : mount.BorrowTagData( header );
-			return known;
+			if ( StaticMesh.Read( mount.ReadTag( tag ), mount.ReadTag ) is not { } mesh ) continue;
+			var buffers = new Dictionary<uint, (byte[] Data, int Length)>();
+			(byte[] Data, int Length) Read( uint header )
+			{
+				if ( !buffers.TryGetValue( header, out var known ) ) buffers[header] = known = header == 0xFFFFFFFF ? default : mount.BorrowTagData( header );
+				return known;
+			}
+			try { detail = MathF.Max( detail, await Gather( mount, mesh, places, fine, Read, heaps, rows, ( made, through ) => { (through ? clear : builder).AddMesh( made ); any |= !through; anyClear |= through; } ) ); }
+			finally { foreach ( var (data, _) in buffers.Values ) if ( data is not null ) System.Buffers.ArrayPool<byte>.Shared.Return( data ); }
 		}
-		try { return await Scenery( mount, tag, mesh, fine, Read ); }
-		finally { foreach ( var (data, _) in buffers.Values ) if ( data is not null ) System.Buffers.ArrayPool<byte>.Shared.Return( data ); }
+		foreach ( var (material, heap) in heaps )
+		{
+			if ( heap.Indices.Count > 0 )
+			{
+				bool through = material.GetFeature( "F_BLENDED" ) != 0;
+				(through ? clear : builder).AddMesh( Make( material, heap.Vertices, heap.Indices ) );
+				any |= !through;
+				anyClear |= through;
+			}
+			heap.Return();
+		}
+		return any || anyClear ? (any ? builder : clear, anyClear ? clear : null, detail, rows.Select( x => (x.Key, x.Value) ).ToArray()) : null;
+	}
+
+	/// <summary>The points and triangles of one material, used again and again.</summary>
+	sealed class Heap
+	{
+		public readonly List<MapVertex> Vertices = new();
+		public readonly List<int> Indices = new();
+		static readonly System.Collections.Concurrent.ConcurrentBag<Heap> _idle = new();
+		/// <summary>Points of the largest that is kept.</summary>
+		const int Largest = 20000;
+
+		public static Heap Take() => _idle.TryTake( out var heap ) ? heap : new();
+
+		public void Return()
+		{
+			if ( Vertices.Capacity > Largest ) return;
+			Vertices.Clear();
+			Indices.Clear();
+			_idle.Add( this );
+		}
 	}
 
 	/// <summary>From how far away in metres a piece is last seen (0 for always), and how far it reaches from its place. Null if there is nothing to see.</summary>
-	public static (float Reach, float Radius)? Sight( MarathonMount mount, uint tag )
+	/// <returns>Also whether it has glass.</returns>
+	public static (float Reach, float Radius, bool Glass)? Sight( MarathonMount mount, uint tag )
 	{
 		if ( StaticMesh.Read( mount.ReadTag( tag ), mount.ReadTag ) is not { } mesh ) return null;
 		int levels = 0;
 		foreach ( var part in mesh.Parts ) if ( part.Stage == Solid ) levels |= part.Levels;
-		return levels == 0 ? null : (Ends( mesh, System.Numerics.BitOperations.Log2( (uint)levels ) ), mesh.Offset.Length + mesh.Scale * 1.733f);
+		return levels == 0 ? null : (Ends( mesh, System.Numerics.BitOperations.Log2( (uint)levels ) ), mesh.Offset.Length + mesh.Scale * 1.733f, mesh.Parts.Any( p => p.Stage == Glass ));
 	}
 
 	/// <summary>How far away in metres its last level of detail ends; 0 for never.</summary>
@@ -50,19 +95,24 @@ internal static class MapModels
 
 	/// <summary>See <see cref="Game.MapQuality"/>; for the map being made.</summary>
 	public static float Coarse, Far;
-	public static int MostLevels = 8;
+	/// <summary>For the map being made.</summary>
+	public static MapLook Look;
+	/// <summary>The ground of the map being made, if it has the anomaly.</summary>
+	public static RiftSurface.GroundHeights Heights;
+	/// <summary>What the scenery of the map being made is made of.</summary>
+	public static MapSurfaces Surfaces;
 
 	/// <summary>A finest level that ends nearer than this, in metres, isn't made at all. The mount's own limit; about half of them end at 1 m.</summary>
 	const float LeastDetail = 2;
 
-	static async Task<(ModelBuilder Builder, ModelBuilder Clear, float Detail)?> Scenery( MarathonMount mount, uint tag, StaticMesh mesh, bool fine, Func<uint, (byte[] Data, int Length)> Buffer )
+	/// <summary>Adds a mesh to what has the same materials, once for each of its places.</summary>
+	/// <param name="rift">Takes parts of the anomaly, whose points are others, and whether each is see-through.</param>
+	/// <returns>Within how many metres it should be made again with its finest level; 0 for never.</returns>
+	static async Task<float> Gather( MarathonMount mount, StaticMesh mesh, Transform[] places, bool fine, Func<uint, (byte[] Data, int Length)> Buffer, Dictionary<Material, Heap> heaps, Dictionary<int, float> rows, Action<Mesh, bool> rift )
 	{
 		var solid = mesh.Parts.Where( p => p.Stage == Solid && p.Levels != 0 ).ToArray();
-		if ( solid.Length == 0 ) return null;
+		if ( solid.Length == 0 ) return 0;
 		int last = Enumerable.Range( 0, 8 ).Last( i => solid.Any( p => (p.Levels >> i & 1) != 0 ) );
-		var builder = Model.Builder.WithName( $"marathon_scenery_{tag:x8}" );
-		var clear = Model.Builder.WithName( $"marathon_clear_{tag:x8}" );
-		bool any = false, anyClear = false;
 		// The first level that is still seen from this far away. Those before it are left out, and it is seen from right before the piece.
 		int From( float least )
 		{
@@ -70,43 +120,91 @@ internal static class MapModels
 			while ( level < last && mesh.Distances[level] < least && solid.Any( p => (p.Levels >> level + 1 & 1) != 0 ) ) level++;
 			return level;
 		}
-		int near = From( Coarse ), first = fine ? near : Math.Max( near, From( Far ) );
-		if ( !fine && first == 0 && solid.Any( p => (p.Levels & 2) != 0 ) && mesh.Parts.Any( p => p.Stage is Solid or Markings or Glass && p.Levels == 1 ) ) first = 1;
-		int left = (1 << first) - 1;
+		int near = From( Coarse ), level = fine ? near : Math.Max( near, From( Far ) );
+		if ( !fine && level == 0 && solid.Any( p => (p.Levels & 2) != 0 ) && mesh.Parts.Any( p => p.Stage is Solid or Markings or Glass && p.Levels == 1 ) ) level = 1;
 		// What only is in levels that are never made would be missing for good.
-		int Levels( StaticMesh.Part p ) => (p.Levels & ~left) is > 0 and var rest ? rest
-			: first == near && !solid.Any( o => o.Material == p.Material && (o.Levels & ~left) != 0 ) ? 1 << first : 0;
-		var kept = Worthwhile( mesh.Parts.Where( p => p.Stage is Solid or Markings or Glass ).Select( p => (Levels( p ), p.Primitive == 5 ? p.Count : p.Count / 3) ).ToArray(), first, last );
-		int seen = kept.Aggregate( 0, ( all, level ) => all | 1 << level );
-		foreach ( var part in mesh.Parts.Where( p => p.Stage is Solid or Markings or Glass && (Levels( p ) & seen) != 0 ) )
+		bool Drawn( StaticMesh.Part p ) => (p.Levels >> level & 1) != 0
+			|| level == near && p.Levels >> level == 0 && !solid.Any( o => o.Material == p.Material && o.Levels >> level != 0 );
+		foreach ( var part in mesh.Parts.Where( p => p.Stage is Solid or Markings or Glass && p.Levels != 0 && Drawn( p ) ) )
 		{
 			bool overlay = part.Stage != Solid;
 			float lift = part.Stage == Markings ? GearModelLoader.MarkingLift : 0;
 			var (vertices, uvs, indices) = (Buffer( part.Vertices ), Buffer( part.TexCoords ), Buffer( part.IndexBuffer ));
 			if ( vertices.Data is null || indices.Data is null ) continue;
+			int count = vertices.Length / 16;
 			bool wide = BufferHeader.Is32Bit( mount.ReadTag( part.IndexBuffer ) );
 			if ( !_lists.TryTake( out var list ) ) list = new();
 			var triangles = GearModelLoader.Triangles( indices.Data, wide, new GearModel.Part( part.Material, part.Primitive, part.First, part.Count, 1, 0, 0 ), indices.Length, list );
-			foreach ( var (paint, group) in mount.ByPaint( part.Material, overlay, triangles, i => TexCoord( mesh, uvs, i ) ) )
+			bool wall = part.Stage == Solid && RiftSurface.IsWall( mount, part.Material );
+			if ( wall || part.Stage == Glass && RiftSurface.Is( mount, part.Material ) )
 			{
-				if ( await Material( mount, part.Material, overlay, paint ) is not { } material ) continue;
-				if ( Make( material, group, vertices.Length / 16, i => Vertex( mesh, vertices.Data, uvs, i, lift ) ) is not { } made ) continue;
-				bool through = material.GetFeature( "F_BLENDED" ) != 0;
-				for ( int i = 0; i < kept.Count; i++ ) if ( (Levels( part ) >> kept[i] & 1) != 0 ) (through ? clear : builder).AddMesh( made, i );
-				any |= !through;
-				anyClear |= through;
+				if ( await Material( mount, part.Material, !wall ) is { } surface && Make( surface, triangles, count, i => RiftPoint( Vertex( mesh, vertices.Data, uvs, i, 0 ), Buffer( part.Colors ), i, wall ? Heights : null ) ) is { } made ) rift( made, !wall );
+			}
+			else
+			{
+				foreach ( var (paint, group) in mount.ByPaint( part.Material, overlay, triangles, i => TexCoord( mesh, uvs, i ) ) )
+				{
+					if ( await Surface( mount, part.Material, overlay, paint ) is not { Material: { } material } surface ) continue;
+					if ( !heaps.TryGetValue( material, out var heap ) ) heaps[material] = heap = Heap.Take();
+					int first = heap.Indices.Count;
+					Add( heap, group, count, places, surface.Row, i => Vertex( mesh, vertices.Data, uvs, i, lift ) );
+					if ( surface.Row > 0 ) rows[surface.Row] = MathF.Max( rows.GetValueOrDefault( surface.Row ), Covered( heap, first, group.Count ) );
+				}
 			}
 			_lists.Add( list );
 		}
-		if ( !any && !anyClear ) return null;
-		Distances( builder );
-		Distances( clear );
-		return (any ? builder : clear, anyClear ? clear : null, first > near && mesh.Distances[first - 1] > LeastDetail ? mesh.Distances[first - 1] : 0);
+		return level > near && mesh.Distances[level - 1] > LeastDetail ? mesh.Distances[level - 1] : 0;
+	}
 
-		void Distances( ModelBuilder of )
+	/// <summary>How many metres a picture covers on these triangles.</summary>
+	static float Covered( Heap heap, int first, int count )
+	{
+		double wide = 0, picture = 0;
+		for ( int i = first; i + 2 < Math.Min( first + count, heap.Indices.Count ); i += 3 )
 		{
-			for ( int i = 1; i < kept.Count; i++ ) of.WithLodDistance( i, mesh.Distances[kept[i] - 1] * PerMetre );
-			if ( Ends( mesh, last ) > 0 ) of.WithLodDistance( kept.Count, mesh.Distances[last] * PerMetre );
+			var (a, b, c) = (heap.Vertices[heap.Indices[i]], heap.Vertices[heap.Indices[i + 1]], heap.Vertices[heap.Indices[i + 2]]);
+			wide += Vector3.Cross( b.Position - a.Position, c.Position - a.Position ).Length;
+			var (u, v) = (b.TexCoord - a.TexCoord, c.TexCoord - a.TexCoord);
+			picture += Math.Abs( u.x * v.y - u.y * v.x );
+		}
+		return picture > 0 ? (float)Math.Sqrt( wide / picture ) / Metre : 0;
+	}
+
+	/// <param name="row">Told by how much longer than usual the normals are; see <see cref="MapSurfaces"/>.</param>
+	static void Add( Heap heap, List<int> triangles, int count, Transform[] places, int row, Func<int, MapVertex> read )
+	{
+		var numbers = _numbers ??= new();
+		numbers.Clear();
+		int first = heap.Vertices.Count, start = heap.Indices.Count;
+		foreach ( int index in triangles )
+		{
+			if ( index < 0 || index >= count )
+			{
+				heap.Vertices.RemoveRange( first, heap.Vertices.Count - first );
+				heap.Indices.RemoveRange( start, heap.Indices.Count - start );
+				return;
+			}
+			if ( !numbers.TryGetValue( index, out int number ) )
+			{
+				numbers[index] = number = first + numbers.Count;
+				heap.Vertices.Add( read( index ) );
+			}
+			heap.Indices.Add( number );
+		}
+		int points = heap.Vertices.Count - first, corners = heap.Indices.Count - start;
+		// The others from the first, which is moved last.
+		for ( int p = places.Length - 1; p >= 0; p-- )
+		{
+			var place = places[p];
+			int shift = p == 0 ? 0 : heap.Vertices.Count - first;
+			for ( int i = 0; i < points; i++ )
+			{
+				var v = heap.Vertices[first + i];
+				v = new( place.Position + place.Rotation * (v.Position * place.Scale), place.Rotation * v.Normal.Normal * (1 + row), v.TexCoord );
+				if ( p == 0 ) heap.Vertices[first + i] = v;
+				else heap.Vertices.Add( v );
+			}
+			if ( p > 0 ) for ( int i = 0; i < corners; i++ ) heap.Indices.Add( heap.Indices[start + i] + shift );
 		}
 	}
 
@@ -227,28 +325,6 @@ internal static class MapModels
 		return builder;
 	}
 
-	/// <summary>
-	/// The levels of detail worth having. The renderer keeps a list entry for every level of every part of every model and goes
-	/// over all of them whenever anything is added or switched, so a level has to save a good share of the triangles before it.
-	/// </summary>
-	static List<int> Worthwhile( (int Levels, int Triangles)[] parts, int first, int last )
-	{
-		float saves = MostLevels < 8 ? 0.4f : 0.6f;
-		const int Few = 200;
-		int Triangles( int level ) => parts.Where( p => (p.Levels >> level & 1) != 0 ).Sum( p => p.Triangles );
-		var kept = new List<int> { first };
-		int before = Triangles( first );
-		for ( int level = first + 1; level <= last; level++ )
-		{
-			int now = Triangles( level );
-			// An empty level hides the piece for a stretch; nothing may stand in for that.
-			if ( now > 0 && before > 0 && (before < Few || now > before * saves || kept.Count >= MostLevels) ) continue;
-			kept.Add( level );
-			before = now;
-		}
-		return kept;
-	}
-
 	/// <summary>A material, worked out on a worker thread and created on the main one; everyone else who needs it waits for the same.</summary>
 	static Task<Material> Material( MarathonMount mount, uint hash, bool blended = false, int paint = 0 )
 	{
@@ -258,17 +334,58 @@ internal static class MapModels
 
 	static async Task<Material> Make( MarathonMount mount, uint hash, bool blended, int paint )
 	{
+		if ( !blended && RiftSurface.IsWall( mount, hash ) ) return await OnMain( () => RiftSurface.Wall( mount, hash, Look ) );
+		if ( blended && RiftSurface.Is( mount, hash ) ) return await OnMain( () => RiftSurface.Build( mount, hash, Look ) );
 		bool rough = await GameTask.RunInThreadAsync( () => mount.Prepare( hash, blended, paint, true ) );
+		var material = await OnMain( () => mount.Material( hash, blended, paint ) );
+		material?.Set( "NoTangents", 1f );
+		if ( rough && material is not null ) mount.RoughMaterials.Enqueue( (hash, blended, paint, bake => { if ( material.IsValid() ) MaterialBuilder.Apply( mount, material, bake ); }) );
+		return material;
+	}
+
+	/// <summary>The same for scenery, whose plain materials are rows of <see cref="Surfaces"/>.</summary>
+	static Task<MapSurfaces.Surface> Surface( MarathonMount mount, uint hash, bool overlay, int paint )
+	{
+		var surfaces = Surfaces;
+		return surfaces.Of( (hash, overlay, paint), Make );
+		async Task<MapSurfaces.Surface> Make()
+		{
+			if ( !overlay )
+			{
+				var bake = await GameTask.RunInThreadAsync( () => MaterialBake.Of( mount, hash, GearModelLoader.MaterialTextures( mount, hash ), false, paint, null, true, true ) );
+				if ( MapSurfaces.Fits( bake ) )
+				{
+					var textures = await Load( mount, bake );
+					if ( await OnMain( () => surfaces.Add( mount, bake ) ) is not { } row ) return new( await Material( mount, hash, overlay, paint ), 0 );
+					Array.Clear( textures );
+					if ( bake.Rough ) mount.RoughMaterials.Enqueue( (hash, false, paint, better => surfaces.Set( mount, row.Row, better )) );
+					return row;
+				}
+			}
+			return new( await Material( mount, hash, overlay, paint ), 0 );
+		}
+	}
+
+	/// <summary>Loads the textures of a bake one by one, so that what uses it finds them made for as long as the result is held.</summary>
+	static async Task<Texture[]> Load( MarathonMount mount, MaterialBake bake )
+	{
+		var loaded = new List<Texture>();
+		if ( bake.ColorFile is null ) loaded.Add( await OnMain( () => mount.LoadTexture( bake.Color ) ) );
+		if ( bake.NormalFile is null ) loaded.Add( await OnMain( () => mount.LoadTexture( bake.Normal ) ) );
+		if ( bake.SurfaceFile is null ) loaded.Add( await OnMain( () => mount.LoadTexture( bake.Surface ) ) );
+		return [.. loaded];
+	}
+
+	/// <summary>Makes a material, a model or a texture on the main thread, in a frame that has time left for it: each takes a millisecond or so, and a new corner of a map brings dozens at once.</summary>
+	internal static async Task<T> OnMain<T>( Func<T> make )
+	{
 		await GameTask.MainThread();
-		// Each takes the main thread a millisecond or so, and a new corner of a map brings dozens at once.
 		while ( !Hurry && _frame == Time.Now && _spent > Budget ) await GameTask.Yield();
 		if ( _frame != Time.Now ) (_frame, _spent) = (Time.Now, 0);
 		var clock = System.Diagnostics.Stopwatch.StartNew();
-		var material = mount.Material( hash, blended, paint );
-		material?.Set( "NoTangents", 1f );
+		var made = make();
 		_spent += clock.Elapsed.TotalMilliseconds;
-		if ( rough && material is not null ) mount.RoughMaterials.Enqueue( (hash, blended, paint, material) );
-		return material;
+		return made;
 	}
 
 	/// <summary>While a map loads, nothing waits for the sake of a smooth picture.</summary>
@@ -283,7 +400,9 @@ internal static class MapModels
 	{
 		if ( !mount.RoughMaterials.TryDequeue( out var rough ) ) return false;
 		var bake = await GameTask.RunInThreadAsync( () => MaterialBake.Of( mount, rough.Hash, GearModelLoader.MaterialTextures( mount, rough.Hash ), rough.Blended, rough.Paint, fine: true ) );
-		if ( bake is { Hidden: false } ) done( () => { if ( rough.Material.IsValid() ) MaterialBuilder.Apply( mount, rough.Material, bake ); } );
+		if ( bake is not { Hidden: false } ) return true;
+		var textures = await Load( mount, bake );
+		done( () => { rough.Apply( bake ); Array.Clear( textures ); } );
 		return true;
 	}
 
@@ -297,6 +416,10 @@ internal static class MapModels
 		var frame = new Rotation( S( 4 ), S( 5 ), S( 6 ), S( 7 ) ).Normal;
 		return new MapVertex( (new Vector3( S( 0 ), S( 1 ), S( 2 ) ) * mesh.Scale + mesh.Offset) * Metre + frame * Vector3.Forward * lift, frame * Vector3.Forward, TexCoord( mesh, uvs, i ) );
 	}
+
+	/// <summary>Where the list of colours ends, nothing has faded.</summary>
+	static RiftVertex RiftPoint( MapVertex v, (byte[] Data, int Length) colors, int i, RiftSurface.GroundHeights heights ) => new( v.Position, v.Normal, v.TexCoord,
+		colors.Data is null || i * 4 >= colors.Length ? 0 : colors.Data[i * 4] / 255f, heights?.Above( v.Position / Metre ) ?? 0 );
 
 	/// <summary>The blend maps of every tile of ground in one texture, and where in it each is.</summary>
 	public sealed class BlendMaps
@@ -382,23 +505,28 @@ internal static class MapModels
 			try { return GroundBake.Make( mount, hash ); }
 			catch ( Exception e ) { Log.Info( $"Marathon: ground {hash:x8} couldn't be run: {e.Message}" ); return null; }
 		} );
-		await GameTask.MainThread();
-		return bake?.Build( mount, hash, blends.Texture );
+		if ( bake is null ) return null;
+		// One by one: the material finds them made.
+		var textures = new List<Texture>();
+		foreach ( uint texture in bake.Layers.SelectMany( x => new[] { x.Color, x.Normal } ).Distinct() ) textures.Add( await OnMain( () => mount.LoadTexture( texture ) ) );
+		var material = await OnMain( () => bake.Build( mount, hash, blends.Texture ) );
+		return material;
 	}
 
 	/// <summary>Lists of triangles to use again.</summary>
 	static readonly System.Collections.Concurrent.ConcurrentBag<List<int>> _lists = new();
 
-	/// <summary>What <see cref="Make(Material, List{int}, int, Func{int, MapVertex})"/> works in, kept by each thread for the next mesh.</summary>
+	/// <summary>What <see cref="Make{T}"/> works in, kept by each thread for the next mesh.</summary>
 	[ThreadStatic] static Dictionary<int, int> _numbers;
-	[ThreadStatic] static List<MapVertex> _vertices;
 	[ThreadStatic] static List<int> _indices;
 
+	static class Kept<T> { [ThreadStatic] public static List<T> Vertices; }
+
 	/// <summary>A mesh of just the vertices its triangles use.</summary>
-	static Mesh Make( Material material, List<int> triangles, int count, Func<int, MapVertex> read )
+	static Mesh Make<T>( Material material, List<int> triangles, int count, Func<int, T> read ) where T : unmanaged, IMapVertex
 	{
 		var remap = _numbers ??= new();
-		var vertices = _vertices ??= new();
+		var vertices = Kept<T>.Vertices ??= new();
 		var indices = _indices ??= new();
 		remap.Clear();
 		vertices.Clear();
@@ -413,12 +541,16 @@ internal static class MapModels
 			}
 			indices.Add( local );
 		}
-		if ( indices.Count == 0 ) return null;
+		return indices.Count == 0 ? null : Make( material, vertices, indices );
+	}
+
+	static Mesh Make<T>( Material material, List<T> vertices, List<int> indices ) where T : unmanaged, IMapVertex
+	{
 		var mesh = new Mesh( material );
 		mesh.CreateVertexBuffer( vertices.Count, vertices );
 		mesh.CreateIndexBuffer( indices.Count, indices );
-		var bounds = BBox.FromPositionAndSize( vertices[0].Position );
-		foreach ( var v in vertices ) bounds = bounds.AddPoint( v.Position );
+		var bounds = BBox.FromPositionAndSize( vertices[0].At );
+		foreach ( var v in vertices ) bounds = bounds.AddPoint( v.At );
 		// Nothing is drawn of a mesh whose bounds are perfectly flat.
 		if ( bounds.Size.z < 1 ) bounds = bounds.Grow( 4 );
 		mesh.Bounds = bounds;
@@ -426,9 +558,13 @@ internal static class MapModels
 	}
 }
 
+internal interface IMapVertex { Vector3 At { get; } }
+
 /// <summary>A point of a map's meshes. Without tangents, which marathon.shader works out itself: the engine keeps every mesh in memory twice.</summary>
-public struct MapVertex( Vector3 position, Vector3 normal, Vector2 texcoord )
+public struct MapVertex( Vector3 position, Vector3 normal, Vector2 texcoord ) : IMapVertex
 {
+	readonly Vector3 IMapVertex.At => Position;
+
 	[VertexLayout.Position]
 	public Vector3 Position = position;
 
