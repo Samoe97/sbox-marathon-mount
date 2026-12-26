@@ -1,3 +1,4 @@
+using Marathon.Game;
 using Marathon.Formats;
 
 namespace Marathon;
@@ -98,7 +99,7 @@ internal static class MapModels
 	/// <summary>For the map being made.</summary>
 	public static MapLook Look;
 	/// <summary>The ground of the map being made, if it has the anomaly.</summary>
-	public static RiftSurface.GroundHeights Heights;
+	public static GroundHeights Heights;
 	/// <summary>What the scenery of the map being made is made of.</summary>
 	public static MapSurfaces Surfaces;
 
@@ -418,7 +419,7 @@ internal static class MapModels
 	}
 
 	/// <summary>Where the list of colours ends, nothing has faded.</summary>
-	static RiftVertex RiftPoint( MapVertex v, (byte[] Data, int Length) colors, int i, RiftSurface.GroundHeights heights ) => new( v.Position, v.Normal, v.TexCoord,
+	static RiftVertex RiftPoint( MapVertex v, (byte[] Data, int Length) colors, int i, GroundHeights heights ) => new( v.Position, v.Normal, v.TexCoord,
 		colors.Data is null || i * 4 >= colors.Length ? 0 : colors.Data[i * 4] / 255f, heights?.Above( v.Position / Metre ) ?? 0 );
 
 	/// <summary>The blend maps of every tile of ground in one texture, and where in it each is.</summary>

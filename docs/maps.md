@@ -50,6 +50,8 @@ What a row is depends on the class of its data: scenery, terrain, collision, lig
 - **The model** has three meshes, one for each level of detail, with one part for each plant in the same order.
 - **A vertex** is 24 bytes: position; texture coordinates in the fifth and sixth number; then a rotation as its three smaller parts, 15 bits each. The top bits of the
   first two say which part was left out. Its X axis is the normal. The rest is colour and how much it sways, which isn't used.
+- **Their normals** turn towards the ground's the further off a plant is, by a fiftieth a metre up to three quarters (constants 145 and 146 of `80B5E07C`), so far grass is lit like the ground.
+  Darker roots and darker patches some 10 m across are the mount's own (`marathon.shader`, `Sways`).
 - **Their shaders** take texture coordinates, normal and tangent as inputs 0, 1 and 2, and in input 12 how far a plant has faded in, 257 for fully. At 0 they
   draw nothing. They also read a picture of the whole map's that thins plants out; black leaves them alone.
 
@@ -95,9 +97,13 @@ Perimeter has 406, Dire Marsh 369, Outpost 313, Cryo Archive 499 and Sanctuary 3
   Sanctuary and Cryo Archive have a plain sky in the colour of their haze.
 - **Sky** (`MapSky.cs`, `marathon_sky.shader`): an overcast from top to horizon, brighter round the sun. The cloud pattern is the game's own noise
   (`80A5EC07`), and planets have the game's own textures, places and sizes. Colours, how thick the clouds are and how they are put
-  together are the mount's. The map's fog isn't laid over the sky: that hid the clouds.
+  together are the mount's. The map's air isn't laid over the sky: that hid the clouds.
 - Values meant for a material must be declared as material inputs in the shader. With `Attribute( "..." )` they are ignored without a word.
-- **Haze** is weak (0.015 to 0.03; 0.06 to 0.08 on Cryo Archive and Sanctuary): strong haze swallows the light of the sky and of everything far away.
+- **Air** (`Sandbox.Fog`, object "Grade"): everything fades to the sky's colour low down (`MapLook.Far`), two thirds of the way after `MapLook.Air` metres: 130 to 170
+  on the two marshes and Outpost, 380 on Perimeter. Towards the sun it takes the sun's colour (`MapLook.Warm`). The colour has to match the sky's horizon, or far things stand out against it.
+- **Mist** (`MapMist.cs`, `MapLook.Mist`): banks 84 m wide that lie where the ground is lower than 45 m around it, outside of rooms. The 16 to 40 nearest are there, by quality.
+  The game's data has no shapes for its fog, so their places and thickness are the mount's.
+- **Haze** (`MapLook.Thickness`), which shows shafts of light, is weak (0.015 to 0.03; 0.06 to 0.08 on Cryo Archive and Sanctuary): strong haze swallows the light of the sky and of everything far away.
 - **Grading** (`MapSceneLoader`, object "Grade"): a global volume with ACES tone mapping, more saturation (`MapLook.Vivid`) and bloom
   (`MapLook.Glow`). It takes the place of the player's own tone mapping. Exposure is fixed, or dark Outpost would be brightened away,
   so brightness is set by the lights alone. More contrast, or saturation above about 1.2, turns the dark parts black.
@@ -107,6 +113,10 @@ Perimeter has 406, Dire Marsh 369, Outpost 313, Cryo Archive 499 and Sanctuary 3
 - `tools/look.cs` tries colours on an open map without a restart. `tools/measure/` has `things`, `sky`, `skymodels` and `atmos`, which list the data.
 
 ## Lamps
+
+Larger lamps have a row of their own, data class `80808544`, with a tag of class `80808557` at `+0x10` (164 on Dire Marsh). They shine along their X axis, from the place and
+rotation of the row. The matrix at `0x90` holds the cotangent of half the angle (`0x94`) and how far behind the place the light comes from (`0xCC`); the reach is at `0xE0` and the material at `0x104`.
+They cast shadows in the game, but not in the mount.
 
 Data class `80808335` names a set of class `8080854B`: lamps at `0x30` (stride `0x130`) and places at `0x40` (stride
 `0x20`: rotation, position, scale). In a lamp, the box it lights is on the diagonal at `0x90`, `0xA4` and `0xB8` and its
@@ -234,7 +244,7 @@ textures to shaders that do the same. How fast the layers drift comes from runni
   towards the top by the same vertex colours, which the solid parts of a mesh have at `+0x0C` of their group of buffers.
 
 Two things are the mount's own. `MapLook.Rift` makes the curtain's light stronger: the game's exposure adapts to a map, s&box's is fixed. And both are partly hidden by air in the
-colours of the sky behind them (`RiftSurface.WallHaze` and `CurtainHaze`), as the game's haze is far thicker than s&box's fog; without it they stand out as dark green slabs.
+colours of the sky behind them (`RiftSurface.WallHaze` and `CurtainHaze`), as `Sandbox.Fog` alone doesn't cover them enough; without it they stand out as dark green slabs.
 
 ## Water
 

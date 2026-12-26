@@ -135,6 +135,7 @@ public sealed class MarathonMap : Component
 		Report += $"ground by {clock.ElapsedMilliseconds} ms; ";
 		_ = Walk( _solids, token );
 		_lamps = layout.Lamps.Where( l => l.Reach > 0.3f ).Select( l => new Light { Lamp = l } ).ToArray();
+		_heights = kind.Look is { Rift: > 0 } or { Mist: > 0 } ? GameTask.RunInThreadAsync( () => GroundHeights.Read( mount, layout.Ground ) ) : Task.FromResult<GroundHeights>( null );
 		_ = LightRooms( mount, layout.Rooms, kind.Look, token );
 		LoadingScreen.Title = $"Loading {kind.Title}: scenery";
 		_ = Draw( mount, layout, kind.Sight * _quality.Sight, _quality.Sizes, token );
@@ -171,7 +172,7 @@ public sealed class MarathonMap : Component
 		await GameTask.MainThread();
 		if ( token.IsCancellationRequested ) return;
 		blends.Create();
-		MapModels.Heights = MapModels.Look.Rift > 0 ? await GameTask.RunInThreadAsync( () => RiftSurface.GroundHeights.Read( mount, layout.Ground ) ) : null;
+		MapModels.Heights = await _heights;
 		await GameTask.MainThread();
 		var (pieces, plants) = await GameTask.RunInThreadAsync( () => (Survey( mount, layout, share, sizes, _quality.Large ), Sow( mount, layout, _quality )) );
 		await GameTask.MainThread();
@@ -975,11 +976,15 @@ public sealed class MarathonMap : Component
 	}
 
 	readonly List<SceneCubemap> _rooms = new();
+	Task<GroundHeights> _heights;
+	MapMist _mist;
+	Color _mistColor;
 
 	/// <summary>Gives every room the light and the reflections the game made for it, and everything else light from the sky.</summary>
 	async Task LightRooms( MarathonMount mount, IReadOnlyList<RoomLight.Room> rooms, MapLook look, CancellationToken token )
 	{
 		var pictures = new (byte[] Data, bool Remade, float Strength)[rooms.Count];
+		var indoors = new ConcurrentBag<RoomLight.Room>();
 		var toSun = -(Scene.GetAllComponents<DirectionalLight>().FirstOrDefault()?.WorldRotation.Forward ?? Vector3.Down);
 		var open = new RoomLight.Open( look.Shade, look.Bounce, look.Sun * SunNearby, toSun );
 		var everywhere = await GameTask.RunInThreadAsync( () =>
@@ -990,6 +995,7 @@ public sealed class MarathonMap : Component
 				// The game's exposure adapts to a dark room; the mount's stays.
 				float strength = look.Rooms * rooms[i].Strength * MathF.Pow( MathF.Max( RoomLight.Brightness( data ), 0.004f ), RoomRange - 1 );
 				bool turned = rooms[i].Rotation.Forward.x < 0.9999f || rooms[i].Rotation.Up.z < 0.9999f, sky = RoomLight.Sky( data ) > LeastSky;
+				if ( !sky ) indoors.Add( rooms[i] );
 				if ( turned || sky ) data = RoomLight.Remake( data, rooms[i].Rotation, sky ? open with { Above = open.Above * (1 / strength), Below = open.Below * (1 / strength), Sun = open.Sun * (1 / strength) } : null );
 				pictures[i] = (data, turned || sky, strength);
 			} );
@@ -1022,6 +1028,11 @@ public sealed class MarathonMap : Component
 			_rooms.Add( made );
 		}
 		WishRooms( Scene.Camera?.WorldPosition ?? Vector3.Zero );
+		if ( look.Mist <= 0 ) return;
+		var heights = await _heights;
+		var mist = await GameTask.RunInThreadAsync( () => MapMist.Settle( heights, indoors.ToArray(), look.Mist ) );
+		await GameTask.MainThread();
+		if ( !token.IsCancellationRequested && this.IsValid() ) (_mist, _mistColor) = (mist, look.Haze);
 	}
 
 	/// <summary>Switches on the rooms nearest the camera.</summary>
@@ -1148,6 +1159,7 @@ public sealed class MarathonMap : Component
 		Cost.Made = clock.Elapsed.TotalMilliseconds;
 		if ( Scene.Camera is not { } camera ) return;
 		LightLamps( camera.WorldPosition );
+		_mist?.Update( Scene.SceneWorld, camera.WorldPosition, _mistColor, _quality.Mist );
 		Cost.Lit = clock.Elapsed.TotalMilliseconds;
 		Show( camera );
 		Cost.Shown = clock.Elapsed.TotalMilliseconds;
@@ -1204,6 +1216,8 @@ public sealed class MarathonMap : Component
 		_ground.Clear();
 		foreach ( var room in _rooms ) room.Delete();
 		_rooms.Clear();
+		_mist?.Delete();
+		_mist = null;
 		foreach ( var light in _lamps ) light.Object?.Delete();
 		foreach ( var light in _outPoints.Concat( _outSpots ) ) light.Delete();
 		_outPoints.Clear();
@@ -1290,6 +1304,9 @@ internal sealed class MapLayout
 							break;
 						case MapTable.Lights:
 							if ( Find( row, LampClass ) is > 0 and var lamps ) layout.Lamps.AddRange( MapLamps.Read( mount.ReadTag( lamps ), mount.ReadTag, mount.ReadTagData ) );
+							break;
+						case MapTable.Spots:
+							if ( MapLamps.Spot( mount.ReadTag( TigerArray.U32( row.Table, row.At + 0x10 ) ), row.Position, row.Rotation, mount.ReadTag, mount.ReadTagData ) is { } spot ) layout.Lamps.Add( spot );
 							break;
 						case MapTable.Rooms:
 							if ( Find( row, RoomClass ) is > 0 and var rooms ) layout.Rooms.AddRange( RoomLight.Read( mount.ReadTag( rooms ) ) );

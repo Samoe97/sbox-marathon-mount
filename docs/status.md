@@ -1,6 +1,6 @@
 # Status
 
-Weapons, enemies, characters, props and all five maps work in the normal game. What is known to be missing or wrong is below.
+Weapons, enemies, characters, props and all six maps work in the normal game. What is known to be missing or wrong is below.
 
 ## Setting up to work on it
 
@@ -28,6 +28,7 @@ Weapons, enemies, characters, props and all five maps work in the normal game. W
   the same invalid address each time, `0x1801B8000`, read by drawing that hadn't begun, which points at the engine rather than at something freed too
   early. Keeping models and materials 5 s longer (`MarathonMap.Retire`) may put it off but doesn't cure it. Next step: start the editor with
   `-borealisvulkan-bufferaddresses`, as the log suggests. Until then, restart s&box after a few maps.
+- **Pictures with a second camera** (`tools/map-shot.cs`) close the editor on Cryo Archive after a few places, without an error in the log. Jumping between the same places without pictures works.
 - **Changing from one large map to another** doesn't free the first one's memory quickly: Cryo Archive to Perimeter reached 20 GB, Perimeter to Dire Marsh 18.6 GB.
 - **Cryo Archive:** its smaller pieces disappear at half the game's distance (walls and floors only on performance) and only 70 m around is solid (`MapCatalog.cs`), to save memory.
 - **About twenty runner skins** are called "Unlisted NN", because their names aren't known.
@@ -39,14 +40,14 @@ for 24 s (`tools/measure/hitches.cs`). Memory is what the whole editor takes, mo
 
 | Map | Frames a second | 99 of 100 frames under | Worst frame | Over 25 ms | Memory |
 | --- | --- | --- | --- | --- | --- |
-| Dire Marsh | 124 | 13.9 ms | 23 ms | 0 | 9 GB |
-| Night Marsh | 121 | 14.5 ms | 41 ms | 2 | 8.8 GB |
-| Cryo Archive | 158 | 11.3 ms | 25 ms | 1 | 10 GB |
-| Outpost | 118 | 14.6 ms | 28 ms | 2 | 9.5 GB |
-| Perimeter | 132 | 11.9 ms | 20 ms | 0 | 9.7 GB |
-| Sanctuary | 188 | 9.0 ms | 20 ms | 0 | 5.8 GB |
+| Dire Marsh | 130 | 12.7 ms | 18 ms | 0 | 9 GB |
+| Night Marsh | 136 | 13.7 ms | 19 ms | 0 | 8.8 GB |
+| Cryo Archive | 157 | 11.6 ms | 27 ms | 1 | 10 GB |
+| Outpost | 138 | 13.3 ms | 35 ms | 1 | 9.5 GB |
+| Perimeter | 128 | 12.8 ms | 22 ms | 0 | 9.7 GB |
+| Sanctuary | 185 | 9.2 ms | 19 ms | 0 | 5.8 GB |
 
-One frame on all six maps took more than 40 ms. What is left shows in frames in which the mount does nothing: one of 20 to 28 ms about once a second while Steam records the game in the background.
+No frame took more than 40 ms. What is left shows in frames in which the mount does nothing: one of 20 to 28 ms about once a second while Steam records the game in the background.
 Add-ons count too: with many of them on, Cryo Archive ran at half the speed.
 
 Jumping between far places in quick succession piles up more: Outpost reached 12.9 GB that way.

@@ -130,45 +130,6 @@ internal static class RiftSurface
 		return material;
 	}
 
-	/// <summary>How high the ground is, in squares; for the wall, which is brighter near it.</summary>
-	public sealed class GroundHeights
-	{
-		/// <summary>Metres to a side.</summary>
-		const int Square = 2;
-		readonly Dictionary<(int, int), float> _heights = new();
-
-		public static GroundHeights Read( MarathonMount mount, IEnumerable<uint> tiles )
-		{
-			var made = new GroundHeights();
-			foreach ( uint tag in tiles )
-			{
-				var tile = TerrainTile.Read( mount.ReadTag( tag ) );
-				if ( mount.ReadTagData( tile.Vertices ) is not { } vertices ) continue;
-				for ( int i = 0; i < vertices.Length / 8; i++ )
-				{
-					var at = tile.Position( vertices, i );
-					var square = Of( at );
-					made._heights[square] = made._heights.TryGetValue( square, out float known ) ? MathF.Max( known, at.z ) : at.z;
-				}
-			}
-			return made;
-		}
-
-		static (int, int) Of( Vector3 at ) => ((int)MathF.Floor( at.x / Square ), (int)MathF.Floor( at.y / Square ));
-
-		/// <summary>How far above the ground a place is, or below it, in metres.</summary>
-		public float Above( Vector3 at )
-		{
-			const int Far = 8;
-			var (x, y) = Of( at );
-			for ( int ring = 0; ring <= Far; ring++ )
-				for ( int i = -ring; i <= ring; i++ )
-					for ( int j = -ring; j <= ring; j += Math.Abs( i ) == ring ? 1 : Math.Max( 1, ring * 2 ) )
-						if ( _heights.TryGetValue( (x + i, y + j), out float height ) ) return MathF.Abs( at.z - height );
-			return float.MaxValue;
-		}
-	}
-
 	/// <summary>The see-through layer. Only on the main thread.</summary>
 	public static Material Build( MarathonMount mount, uint hash, MapLook look )
 	{

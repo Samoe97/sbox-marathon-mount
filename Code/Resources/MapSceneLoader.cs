@@ -55,13 +55,15 @@ internal sealed class MapSceneLoader( MapKind kind ) : ResourceLoader<MarathonMo
 			Thing( "Sun", 0, Rotation.From( 45, 0, 0 ), "light_directional", Part( "Sandbox.DirectionalLight", ("LightColor", Text( look.Sun )), ("Shadows", true), ("FogStrength", 0.35f) ) ),
 			Thing( "Sky", 0, Rotation.Identity, "skybox", Part( "Sandbox.SkyBox2D", ("SkyMaterial", sky), ("SkyIndirectLighting", false) ) ),
 			Thing( "Air", 0, Rotation.Identity, "",
-				Part( "Sandbox.GradientFog", ("Color", Text( look.Far )), ("StartDistance", 15 * Metre), ("EndDistance", look.Clear * Metre), ("FalloffExponent", 0.9f), ("Height", 400 * Metre), ("VerticalFalloffExponent", 1f) ),
 				Part( "Sandbox.VolumetricFogVolume", ("Bounds", Json.ToNode( BBox.FromPositionAndSize( 0, 2400 * Metre ) )), ("Color", Text( look.Haze )), ("Strength", look.Thickness), ("FalloffExponent", 1f) ) ),
 			Thing( "Motes", 0, Rotation.Identity, "", Part( "Marathon.Game.MapMotes", ("Map", kind.Id) ) ),
 			// The players' cameras give way to a map with its own tone mapping. Exposure stays put, so that a map is as
 			// bright as it was made: finding its own would undo the night.
 			Thing( "Grade", 0, Rotation.Identity, "",
 				Part( "Sandbox.PostProcessVolume", ("SceneVolume", Json.ToNode( new Sandbox.Volumes.SceneVolume { Type = Sandbox.Volumes.SceneVolume.VolumeTypes.Infinite } )) ),
+				// The sky has the haze in its colours already.
+				Part( "Sandbox.Fog", ("ComponentVersion", 1), ("Mode", "Exponential"), ("ColorSource", "Constant"), ("Color", Text( look.Far )), ("StartDistance", 10 * Metre), ("AttenuationDistance", look.Air * Metre), ("MaximumOpacity", 0.97f), ("SkyAffect", 0f),
+					("SunLightingEnabled", look.Warm > 0), ("SunIntensity", look.Warm), ("SunLobeWidth", 32f), ("SunStartDistance", 20 * Metre), ("SunFadeDistance", 150 * Metre) ),
 				Part( "Sandbox.Tonemapping", ("__version", 3), ("Mode", "ACES"), ("AutoExposureEnabled", false), ("MinimumExposure", 1f), ("MaximumExposure", 1f) ),
 				Part( "Sandbox.ColorAdjustments", ("Saturation", look.Vivid) ),
 				Part( "Sandbox.Bloom", ("__version", 1), ("Strength", look.Glow), ("Threshold", 1f) ) ),

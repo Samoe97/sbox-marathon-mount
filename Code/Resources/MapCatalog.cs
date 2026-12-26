@@ -9,15 +9,17 @@ namespace Marathon;
 /// <param name="Sun">Also lights the sky.</param>
 /// <param name="Shade">Light from the sky, on what isn't in a room (<see cref="Formats.RoomLight"/>).</param>
 /// <param name="Bounce">Light from the ground below.</param>
-/// <param name="Far">What the distance fades to, fully by <paramref name="Clear"/> metres.</param>
+/// <param name="Far">What the distance fades to: two thirds of the way after <paramref name="Air"/> metres.</param>
+/// <param name="Warm">How strongly the sun shines in that.</param>
 /// <param name="Haze">Air that shows the sun's and the lamps' beams, <paramref name="Thickness"/> strong.</param>
+/// <param name="Mist">How thick the mist in hollows is (<see cref="MapMist"/>); 0 for none.</param>
 /// <param name="Vivid">How strong colours are; 1 leaves them alone.</param>
 /// <param name="Glow">How far bright lamps bleed.</param>
 /// <param name="Lamps">How strong lamps are.</param>
 /// <param name="Rooms">How strong the light in rooms is.</param>
 /// <param name="Rift">How much stronger the light of the anomaly's curtains is than the game says, whose exposure adapts to a map; 0 where there is no anomaly.</param>
 /// <param name="Sky">The sky; without one, the engine's own clear one lit by the sun.</param>
-internal sealed record MapLook( Color Sun, Color Shade, Color Bounce, Color Far, float Clear, Color Haze, float Thickness, float Vivid = 1.12f, float Glow = 0.4f, MapSky Sky = null, float Lamps = 0.5f, float Rooms = 0.5f, float Rift = 0 );
+internal sealed record MapLook( Color Sun, Color Shade, Color Bounce, Color Far, float Air, Color Haze, float Thickness, float Warm = 0, float Mist = 0, float Vivid = 1.12f, float Glow = 0.4f, MapSky Sky = null, float Lamps = 0.5f, float Rooms = 0.5f, float Rift = 0 );
 
 /// <summary>One of the game's places.</summary>
 /// <param name="Id">File name in the map picker.</param>
@@ -42,7 +44,7 @@ internal sealed record MapKind( string Id, string Title, uint Tag, uint Picture,
 
 	public static readonly MapKind[] All =
 	[
-		new( "perimeter", "Perimeter", 0x80BB0693, 0x80A84D86, new( new( 3.6f, 3.2f, 3.3f ), new( 0.34f, 0.31f, 0.52f ), new( 0.15f, 0.08f, 0.1f ), new( 0.36f, 0.29f, 0.52f ), 700, new( 0.8f, 0.68f, 1f ), 0.03f, 1.15f, 0.4f, Lamps: 0.9f, Sky: new( new( 0.13f, 0.11f, 0.24f ), new( 0.34f, 0.27f, 0.48f ), new( 0.5f, 0.42f, 0.5f ), 0.45f, 3,
+		new( "perimeter", "Perimeter", 0x80BB0693, 0x80A84D86, new( new( 3.6f, 3.2f, 3.3f ), new( 0.34f, 0.31f, 0.52f ), new( 0.15f, 0.08f, 0.1f ), new( 0.33f, 0.265f, 0.47f ), 380, new( 0.8f, 0.68f, 1f ), 0.03f, 0.04f, 0.2f, 1.15f, 0.4f, Lamps: 0.9f, Sky: new( new( 0.13f, 0.11f, 0.24f ), new( 0.34f, 0.27f, 0.48f ), new( 0.5f, 0.42f, 0.5f ), 0.45f, 3,
 			new SkyPlanet( 0x80A5EC12, new( 4149, 23847, 12942 ), 4450, new( 1.1f, 1.2f, 1.6f ), 0.2f ) ) ),
 		[
 			new( 333.5f, -107.4f, 24.3f, 158 ), new( 217.8f, -274.6f, 43.8f, 113 ), new( 236.3f, 223.2f, -22.4f, 180 ), new( 1.2f, 92.1f, 29.4f, 135 ),
@@ -50,14 +52,14 @@ internal sealed record MapKind( string Id, string Title, uint Tag, uint Picture,
 			new( -44.8f, -3.3f, 6.9f, 225 ), new( -176.1f, -96.9f, 10.1f, 45 ), new( -160.4f, -217.3f, 9.8f, 248 ), new( 70.6f, -262.8f, 23.5f, 248 ),
 			new( 321.1f, 189.3f, -13.6f, 158 ), new( 186.2f, 219.6f, -18.1f, 0 ), new( -105.2f, -180f, 10.3f, 293 ), new( 423.7f, 106.7f, -9.7f, 23 ),
 		] ),
-		new( "dire_marsh", "Dire Marsh", 0x80B6155B, 0x80A84D5C, new( new( 3f, 3f, 2.2f ), new( 0.2f, 0.26f, 0.25f ), new( 0.07f, 0.08f, 0.05f ), new( 0.27f, 0.33f, 0.3f ), 500, new( 0.7f, 0.88f, 0.72f ), 0.02f, 1.18f, 0.4f, Lamps: 0.8f, Rift: 8, Sky: new( new( 0.11f, 0.17f, 0.21f ), new( 0.28f, 0.35f, 0.31f ), new( 1.1f, 1.15f, 0.85f ), 0.5f, 2,
+		new( "dire_marsh", "Dire Marsh", 0x80B6155B, 0x80A84D5C, new( new( 3f, 3f, 2.2f ), new( 0.2f, 0.26f, 0.25f ), new( 0.07f, 0.08f, 0.05f ), new( 0.25f, 0.275f, 0.31f ), 165, new( 0.8f, 0.86f, 1f ), 0.02f, 0.13f, 0.6f, 1.18f, 0.4f, Lamps: 0.8f, Rift: 8, Sky: new( new( 0.1f, 0.13f, 0.2f ), new( 0.29f, 0.315f, 0.35f ), new( 0.95f, 0.97f, 0.74f ), 0.5f, 2,
 			new SkyPlanet( 0x80A5EC12, new( -25737, 7850, 9083 ), 2972, new( 0.95f, 0.5f, 1.3f ), 0.8f ),
 			new SkyPlanet( 0x80A5EC14, new( -28616, -1428, 15194 ), 16600, new( 0.7f, 0.7f, 0.7f ), 0.15f ) ) ),
 		_marsh ),
-		new( "night_marsh", "Night Marsh", 0x80B4B89D, 0x80A84D56, new( new( 0.2f, 0.3f, 0.35f ), new( 0.045f, 0.08f, 0.095f ), new( 0.012f, 0.02f, 0.023f ), new( 0.024f, 0.065f, 0.078f ), 240, new( 0.4f, 0.7f, 0.85f ), 0.012f, 1.15f, 0.6f, Lamps: 1.1f, Rift: 1.6f, Sky: new( new( 0.009f, 0.014f, 0.024f ), new( 0.027f, 0.066f, 0.087f ), new( 0.05f, 0.11f, 0.14f ), 0.6f, 0,
+		new( "night_marsh", "Night Marsh", 0x80B4B89D, 0x80A84D56, new( new( 0.2f, 0.3f, 0.35f ), new( 0.045f, 0.08f, 0.095f ), new( 0.012f, 0.02f, 0.023f ), new( 0.024f, 0.065f, 0.078f ), 130, new( 0.4f, 0.7f, 0.85f ), 0.012f, 0.13f, 0.3f, 1.15f, 0.6f, Lamps: 1.1f, Rift: 1.6f, Sky: new( new( 0.009f, 0.014f, 0.024f ), new( 0.027f, 0.066f, 0.087f ), new( 0.05f, 0.11f, 0.14f ), 0.6f, 0,
 			new SkyPlanet( 0x80A5EC12, new( -25737, 7850, 9083 ), 2972, new( 0.12f, 0.07f, 0.2f ), 0.5f ) ) ),
 		_marsh ),
-		new( "outpost", "Outpost", 0x80B04C30, 0x80A84D72, new( new( 0.4f, 0.52f, 0.8f ), new( 0.13f, 0.17f, 0.26f ), new( 0.04f, 0.045f, 0.06f ), new( 0.095f, 0.125f, 0.175f ), 300, new( 0.52f, 0.7f, 0.9f ), 0.015f, 1.15f, 0.7f, Lamps: 1.1f, Sky: new( new( 0.115f, 0.175f, 0.205f ), new( 0.11f, 0.15f, 0.195f ), new( 0.08f, 0.1f, 0.11f ), 0.5f, 0,
+		new( "outpost", "Outpost", 0x80B04C30, 0x80A84D72, new( new( 0.4f, 0.52f, 0.8f ), new( 0.13f, 0.17f, 0.26f ), new( 0.04f, 0.045f, 0.06f ), new( 0.098f, 0.137f, 0.172f ), 170, new( 0.52f, 0.7f, 0.9f ), 0.015f, 0, 0.2f, 1.15f, 0.7f, Lamps: 1.1f, Sky: new( new( 0.115f, 0.175f, 0.205f ), new( 0.11f, 0.15f, 0.195f ), new( 0.08f, 0.1f, 0.11f ), 0.5f, 0,
 			new SkyPlanet( 0x80BB339F, new( 37032, 7822, 5047 ), 6000, new( 0.1f, 0.12f, 0.16f ), 0.35f ) ) ),
 		[
 			new( 222.3f, 49f, -11.7f, 113 ), new( 76.3f, -37.1f, -4.6f, 293 ), new( 225.1f, 111.5f, -25.1f, 225 ), new( 196.9f, 11f, -21.7f, 0 ),
@@ -65,14 +67,14 @@ internal sealed record MapKind( string Id, string Title, uint Tag, uint Picture,
 			new( 32.2f, 83.7f, -18.7f, 135 ), new( -7.6f, -54.9f, -27.9f, 113 ), new( 108.5f, 112.1f, -5.6f, 270 ), new( 270.8f, 57.6f, -29.6f, 23 ),
 			new( 121f, -75.5f, -21.9f, 68 ), new( 278.1f, -125.8f, -29.6f, 225 ),
 		], 0.5f ),
-		new( "cryo_archive", "Cryo Archive", 0x80B2A7E5, 0x80ACC099, new( new( 1.4f, 1.5f, 2.3f ), new( 0.14f, 0.16f, 0.32f ), new( 0.05f, 0.05f, 0.1f ), new( 0.34f, 0.35f, 0.64f ), 700, new( 0.65f, 0.65f, 1.0f ), 0.06f, Rooms: 0.8f, Lamps: 0.7f, Sky: new( new( 0.16f, 0.17f, 0.36f ), new( 0.34f, 0.35f, 0.64f ), new( 0.2f, 0.2f, 0.3f ), 0.3f, 0 ) ),
+		new( "cryo_archive", "Cryo Archive", 0x80B2A7E5, 0x80ACC099, new( new( 1.4f, 1.5f, 2.3f ), new( 0.14f, 0.16f, 0.32f ), new( 0.05f, 0.05f, 0.1f ), new( 0.34f, 0.35f, 0.64f ), 450, new( 0.65f, 0.65f, 1.0f ), 0.06f, Rooms: 0.8f, Lamps: 0.7f, Sky: new( new( 0.16f, 0.17f, 0.36f ), new( 0.34f, 0.35f, 0.64f ), new( 0.2f, 0.2f, 0.3f ), 0.3f, 0 ) ),
 		[
 			new( -115.4f, -26.3f, 15.3f, 113 ), new( 147.7f, -109.3f, 11, 180 ), new( 140.5f, 52.2f, 11.3f, 293 ), new( 28.8f, -30.3f, 12, 135 ),
 			new( -112.4f, 84.1f, 3.1f, 45 ), new( 64.2f, 70.4f, -5.9f, 68 ), new( 121.3f, -14, 15.3f, 90 ), new( 44.2f, 126.1f, -1.9f, 338 ),
 			new( 6.2f, -190.3f, 27.8f, 180 ), new( -44.5f, 197.6f, -1.9f, 135 ), new( 81, 79.3f, -5.9f, 270 ), new( 11.3f, -61.6f, 2, 68 ),
 			new( 44.7f, 101.1f, -5.8f, 90 ),
 		], 0.5f, 70 ),
-		new( "sanctuary", "Sanctuary", 0x80AACE1E, 0x80A84D45, new( new( 0.45f, 0.55f, 0.55f ), new( 0.3f, 0.36f, 0.4f ), new( 0.1f, 0.12f, 0.13f ), new( 0.20f, 0.27f, 0.29f ), 1200, new( 0.80f, 0.85f, 0.95f ), 0.08f, Sky: new( new( 0.26f, 0.45f, 0.5f ), new( 0.3f, 0.5f, 0.55f ), new( 0.05f, 0.06f, 0.06f ), 0.12f, 0 ) ),
+		new( "sanctuary", "Sanctuary", 0x80AACE1E, 0x80A84D45, new( new( 0.45f, 0.55f, 0.55f ), new( 0.3f, 0.36f, 0.4f ), new( 0.1f, 0.12f, 0.13f ), new( 0.20f, 0.27f, 0.29f ), 800, new( 0.80f, 0.85f, 0.95f ), 0.08f, Sky: new( new( 0.26f, 0.45f, 0.5f ), new( 0.3f, 0.5f, 0.55f ), new( 0.05f, 0.06f, 0.06f ), 0.12f, 0 ) ),
 		[
 			new( -144.1f, -41.9f, 0.1f, 225 ), new( -157.9f, -38.8f, 0.1f, 270 ), new( -176.9f, -62.6f, 12.3f, 45 ), new( -138.8f, 25.0f, 5.6f, 270 ), new( -152.4f, 20.0f, 5.6f, 270 ), new( -123.2f, -18.0f, 20.2f, 180 ), new( -204.2f, -8.5f, 5.6f, 0 ), new( -105.8f, -23.7f, 5.6f, 180 ), new( -107.2f, -9.6f, 5.6f, 180 ), new( -119.4f, 1.6f, 5.6f, 158 ), new( -203.6f, -22.5f, 5.6f, 0 ), new( -177.7f, -16.5f, 20.2f, 315 ),
 		] ),

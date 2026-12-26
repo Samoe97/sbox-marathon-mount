@@ -26,6 +26,17 @@ internal static class MapLamps
 		}
 	}
 
+	/// <summary>
+	/// A larger lamp that casts shadows in the game (class 80808557), placed by its row. It shines along its X axis: the matrix at
+	/// 0x90 holds the cotangent of half its angle, and how far behind its place the light comes from. Its reach is at 0xE0.
+	/// </summary>
+	public static Lamp? Spot( byte[] d, Vector3 position, Rotation rotation, Func<uint, byte[]> tag, Func<uint, byte[]> data )
+	{
+		if ( d is not { Length: >= 0x124 } || tag( TigerArray.U32( d, 0x104 ) ) is not { Length: > 0x2E8 } material || Shine( material, data ) is not { } shine ) return null;
+		float narrow = MathF.Abs( TigerArray.F( d, 0x94 ) );
+		return new Lamp( position - rotation.Forward * TigerArray.F( d, 0xCC ), rotation * Rotation.FromYaw( -90 ), TigerArray.F( d, 0xE0 ), shine.Color, narrow / MathF.Sqrt( 1 + narrow * narrow ) );
+	}
+
 	/// <summary>A colour is followed by its own brightness, which tells it from other constants.</summary>
 	static bool IsColor( float r, float g, float b, float brightness )
 	{
